@@ -23,6 +23,7 @@ extern "C" {
 #include <chrono>
 #include <cerrno>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -104,6 +105,22 @@ void configureColorspace(
       1 << 16));
 }
 
+// Allow swscale to finish a SIMD vector past the last pixel (issue #10).
+// Shrinking the logical row count retains the allocation and keeps the
+// image continuous, as required by OpenCV's DIS optical flow.
+cv::Mat conversionBuffer(cv::Size size, int type) {
+  constexpr int padding = 64;
+  const auto row_bytes = static_cast<std::int64_t>(size.width) * CV_ELEM_SIZE(type);
+  if (size.empty() || row_bytes > std::numeric_limits<int>::max()
+      || size.height > std::numeric_limits<int>::max() - padding) {
+    throw std::invalid_argument("Unsupported video conversion dimensions");
+  }
+  const int extra_rows = 1 + static_cast<int>((padding - 1) / row_bytes);
+  cv::Mat storage(size.height + extra_rows, size.width, type);
+  storage.resize(static_cast<std::size_t>(size.height));
+  return storage;
+}
+
 cv::Mat convertToBgr(
     const AVFrame& frame,
     cv::Size destination_size,
@@ -132,7 +149,7 @@ cv::Mat convertToBgr(
   }
   configureColorspace(*context, frame, source_pixel_format.full_range);
 
-  cv::Mat bgr(destination_size, hdr ? CV_16UC3 : CV_8UC3);
+  auto bgr = conversionBuffer(destination_size, hdr ? CV_16UC3 : CV_8UC3);
   std::array<std::uint8_t*, 4> destination_data{bgr.data, nullptr, nullptr, nullptr};
   std::array<int, 4> destination_linesize{static_cast<int>(bgr.step[0]), 0, 0, 0};
   const int converted_rows = sws_scale(
@@ -171,7 +188,7 @@ cv::Mat convertToGray(
   }
   configureColorspace(*context, frame, source_pixel_format.full_range);
 
-  cv::Mat gray(destination_size, CV_8UC1);
+  auto gray = conversionBuffer(destination_size, CV_8UC1);
   std::array<std::uint8_t*, 4> destination_data{gray.data, nullptr, nullptr, nullptr};
   std::array<int, 4> destination_linesize{static_cast<int>(gray.step[0]), 0, 0, 0};
   const int converted_rows = sws_scale(

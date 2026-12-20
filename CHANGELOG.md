@@ -7,6 +7,7 @@
 - Added silent 30 fps MP4 export with source timestamps in the CSV.
 - Added Ultra High and custom 1/N intervals with fps and millisecond estimates.
 - Added CLI options `--format` and `--frame-interval`.
+- Fixed a potential crash when converting frames at certain widths.
 
 ## 0.2.0 previews
 

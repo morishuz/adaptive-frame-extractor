@@ -350,6 +350,8 @@ TEST_CASE("libav decoder preserves odd frame dimensions") {
   REQUIRE(first);
   CHECK(first->bgr.cols == 95);
   CHECK(first->bgr.rows == 63);
+  CHECK(first->bgr.isContinuous());
+  CHECK(first->bgr.datalimit - first->bgr.dataend >= 64);
 }
 
 TEST_CASE("libav decoder applies display-matrix rotation like the Python backend") {
@@ -441,6 +443,8 @@ TEST_CASE("HLG and PQ previews use Hable while HDR export retains ten-bit detail
 
     const auto hdr = frame->hdrBgr16();
     REQUIRE(hdr.type() == CV_16UC3);
+    CHECK(hdr.size() == cv::Size{96, 64});
+    CHECK(hdr.datalimit - hdr.dataend >= 64);
     const auto* row = hdr.ptr<cv::Vec3w>(4);
     CHECK(row[2][0] == Approx(32768).margin(180));
     CHECK(row[5][0] < row[2][0]);
