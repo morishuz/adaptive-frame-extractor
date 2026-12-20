@@ -2,6 +2,7 @@
 
 #include "async_image_writer.hpp"
 #include "run_files.hpp"
+#include "video_writer.hpp"
 
 #include <chrono>
 #include <ctime>
@@ -81,7 +82,12 @@ RunOutputWriter::RunOutputWriter(
       paths_{createRunPaths(base_output_dir)} {
   try {
     detail::writeConfigSnapshot(paths_, config);
-    image_writer_ = std::make_unique<detail::AsyncImageWriter>(image_format_);
+    if (isVideoFormat(image_format_)) {
+      options_.group_keyframes_by_region = false;
+      video_writer_ = std::make_unique<detail::VideoWriter>(paths_.keyframe_dir / "keyframes.mp4");
+    } else {
+      image_writer_ = std::make_unique<detail::AsyncImageWriter>(image_format_);
+    }
   } catch (...) {
     std::error_code error;
     std::filesystem::remove_all(paths_.run_dir, error);
@@ -91,19 +97,45 @@ RunOutputWriter::RunOutputWriter(
 
 RunOutputWriter::~RunOutputWriter() = default;
 
+void RunOutputWriter::onDecodedFrameSelected(
+    const SelectedFrame& selected, const DecodedFrame& frame) {
+  if (!isHdrFormat(image_format_)) {
+    onFrameSelected(selected, frame.fullBgr());
+    return;
+  }
+  if (selected.keyframe_index != enqueued_frames_) {
+    throw std::runtime_error("keyframes must be written in sequential index order");
+  }
+  if (video_writer_) {
+    video_writer_->appendHdr(frame);
+  } else {
+    const auto path = paths_.run_dir / detail::keyframeRelativePath(
+        selected, image_format_, options_.group_keyframes_by_region);
+    image_writer_->enqueue(path, frame.hdrBgr16(), frame.hdrColor());
+  }
+  ++enqueued_frames_;
+}
+
 void RunOutputWriter::onFrameSelected(
     const SelectedFrame& selected,
     const cv::Mat& frame_bgr) {
-  if (selected.keyframe_index != enqueued_images_) {
+  if (selected.keyframe_index != enqueued_frames_) {
     throw std::runtime_error("keyframes must be written in sequential index order");
   }
   if (frame_bgr.empty()) {
     throw std::invalid_argument("selected keyframe image must not be empty");
   }
-  const auto image_path = paths_.run_dir / detail::keyframeRelativePath(
-      selected, image_format_, options_.group_keyframes_by_region);
-  image_writer_->enqueue(image_path, frame_bgr);
-  ++enqueued_images_;
+  if (isHdrFormat(image_format_)) {
+    throw std::invalid_argument("HDR export requires the original HLG or PQ frame");
+  }
+  if (video_writer_) {
+    video_writer_->appendSdr(frame_bgr);
+  } else {
+    const auto image_path = paths_.run_dir / detail::keyframeRelativePath(
+        selected, image_format_, options_.group_keyframes_by_region);
+    image_writer_->enqueue(image_path, frame_bgr);
+  }
+  ++enqueued_frames_;
 }
 
 std::chrono::duration<double> RunOutputWriter::finalize(
@@ -116,21 +148,26 @@ std::chrono::duration<double> RunOutputWriter::finalize(
   if (finalized_) {
     throw std::logic_error("run output has already been finalized");
   }
-  const auto drain_started = std::chrono::steady_clock::now();
-  image_writer_->finish();
-  const auto runtime = processing_runtime + std::chrono::duration<double>(
-      std::chrono::steady_clock::now() - drain_started);
-
   if (result.processed_frames == 0U || result.selected_frames.empty()) {
     throw std::invalid_argument("cannot finalize an empty processing result");
   }
-  if (image_writer_->writtenCount() != result.selected_frames.size()) {
+
+  const auto drain_started = std::chrono::steady_clock::now();
+  if (image_writer_) {
+    image_writer_->finish();
+  }
+  const auto written = image_writer_ ? image_writer_->writtenCount() : enqueued_frames_;
+  if (written != result.selected_frames.size()) {
     throw std::runtime_error("written keyframe count does not match processing result");
   }
 
-  // Report publication is intentionally one-shot. This avoids platform-specific
-  // retry behavior when one atomic rename succeeds and a later one fails.
+  // Draining the encoder and publishing the video and reports are one-shot operations.
   finalized_ = true;
+  if (video_writer_) {
+    video_writer_->finish();
+  }
+  const auto runtime = processing_runtime + std::chrono::duration<double>(
+      std::chrono::steady_clock::now() - drain_started);
   detail::writeRunReports(
       paths_,
       input_video,
@@ -140,7 +177,7 @@ std::chrono::duration<double> RunOutputWriter::finalize(
       runtime,
       image_format_,
       options_.group_keyframes_by_region,
-      image_writer_->encodingSettings(),
+      image_writer_ ? image_writer_->encodingSettings() : detail::ImageEncodingSettings{},
       failure_message);
   return runtime;
 }
@@ -149,8 +186,10 @@ void RunOutputWriter::discardEmpty() {
   if (finalized_) {
     throw std::logic_error("run output has already been finalized");
   }
-  image_writer_->finish();
-  if (enqueued_images_ != 0U) {
+  if (image_writer_) {
+    image_writer_->finish();
+  }
+  if (enqueued_frames_ != 0U) {
     throw std::logic_error("cannot discard run output after selecting frames");
   }
   std::error_code error;

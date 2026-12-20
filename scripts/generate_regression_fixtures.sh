@@ -52,6 +52,24 @@ ffmpeg -hide_banner -loglevel error -y \
   -vf "format=ya8" -c:v ffv1 -level 3 -pix_fmt ya8 -an \
   "${fixture_tmp}/gray_alpha_ffv1.mkv"
 
+# A grey ramp, adjacent ten-bit codes, a chromatic patch and five increasing
+# frame levels let the tests check color, precision and video frame order.
+for transfer in arib-std-b67 smpte2084; do
+  python3 - <<'PY' | ffmpeg -hide_banner -loglevel error -y \
+    -f rawvideo -s 96x64 -pix_fmt yuv420p10le -r 5 -i pipe:0 \
+    -vf "setparams=range=tv:color_primaries=bt2020:colorspace=bt2020nc:color_trc=${transfer}" \
+    -c:v ffv1 -level 3 "${fixture_tmp}/${transfer}.mkv"
+import struct
+import sys
+for level in [64, 283, 502, 721, 940]:
+    y = [64, 283, 502, 721, 940, 501, 503, 504] * 12 * 16
+    y += [502] * (96 * 16) + [level] * (96 * 32)
+    u = [512] * 384 + [452] * 384 + [512] * 768
+    v = [512] * 384 + [632] * 384 + [512] * 768
+    sys.stdout.buffer.write(struct.pack("<9216H", *(y + u + v)))
+PY
+done
+
 for depth in 10 12 16; do
   pixel_format="yuv420p${depth}le"
   ffmpeg -hide_banner -loglevel error -y \

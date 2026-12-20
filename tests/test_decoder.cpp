@@ -412,3 +412,53 @@ TEST_CASE("real decoder cancellation finalizes a longer run") {
   CHECK(result.selected_frames.back().processed_index == 24U);
   CHECK(result.selected_frames.back().selection_reason.ends_with("final"));
 }
+
+TEST_CASE("HLG and PQ previews use Hable while HDR export retains ten-bit detail") {
+  // Reference patches from zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,
+  // tonemap=hable:peak=10:desat=0,zscale=t=bt709,format=gbrp.
+  for (const bool hlg : {true, false}) {
+    const MaterializedFixture fixture{hlg ? "arib-std-b67.mkv" : "smpte2084.mkv"};
+    CAPTURE(hlg);
+    fe::VideoDecoder decoder{fixture.path(), {.target_analysis_area_px = 48 * 32}};
+    const auto frame = decoder.read();
+    REQUIRE(frame);
+    REQUIRE(decoder.info().hdr_color);
+    CHECK(decoder.info().hdr_color->primaries == 9);
+    CHECK(decoder.info().hdr_color->transfer == (hlg ? 18 : 16));
+    CHECK(frame->analysis_gray.type() == CV_8UC1);
+    CHECK(frame->bgr.empty());
+    const auto preview = frame->previewBgr(48, 32);
+    CHECK(preview.type() == CV_8UC3);
+    CHECK(preview.size() == cv::Size{48, 32});
+    CHECK(frame->bgr.empty());
+
+    const auto& sdr = frame->fullBgr();
+    REQUIRE(sdr.type() == CV_8UC3);
+    CHECK(static_cast<int>(sdr.at<cv::Vec3b>(4, 2)[0]) == Approx(hlg ? 124 : 153).margin(2));
+    const cv::Vec3b patch = hlg ? cv::Vec3b{75, 76, 197} : cv::Vec3b{40, 0, 254};
+    CHECK(cv::norm(sdr.at<cv::Vec3b>(24, 24), patch, cv::NORM_INF) <= 4);
+    CHECK(cv::norm(preview.at<cv::Vec3b>(12, 12), patch, cv::NORM_INF) <= 4);
+
+    const auto hdr = frame->hdrBgr16();
+    REQUIRE(hdr.type() == CV_16UC3);
+    const auto* row = hdr.ptr<cv::Vec3w>(4);
+    CHECK(row[2][0] == Approx(32768).margin(180));
+    CHECK(row[5][0] < row[2][0]);
+    CHECK(row[2][0] < row[6][0]);
+    CHECK(row[6][0] < row[7][0]);
+    fe::VideoDecoder eager{fixture.path()};
+    const auto first = eager.read();
+    REQUIRE(first);
+    CHECK(cv::norm(first->fullBgr(), sdr, cv::NORM_INF) == 0);
+  }
+}
+
+TEST_CASE("untagged ten-bit video stays SDR") {
+  const MaterializedFixture fixture{"planar_10bit_ffv1.mkv"};
+  fe::VideoDecoder decoder{fixture.path()};
+  const auto first = decoder.read();
+  REQUIRE(first);
+  CHECK_FALSE(decoder.info().hdr_color);
+  CHECK(first->fullBgr().type() == CV_8UC3);
+  CHECK_THROWS_AS(first->hdrBgr16(), std::runtime_error);
+}

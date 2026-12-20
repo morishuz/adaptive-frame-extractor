@@ -64,6 +64,10 @@ class GuiRunBridge final : public DiagnosticObserver,
     }
   }
 
+  void onDecodedFrameSelected(const SelectedFrame& selected, const DecodedFrame& frame) override {
+    onFrameSelected(selected, frame.previewBgr(240, 150));
+  }
+
   void onFrameSelected(const SelectedFrame& selected, const cv::Mat& frame_bgr) override {
     auto thumbnail = boundedCopy(frame_bgr, 240, 150);
     std::lock_guard lock{state_.mutex};

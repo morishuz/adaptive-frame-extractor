@@ -4,7 +4,13 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+extern "C" {
+#include <libavutil/crc.h>
+#include <libavutil/intreadwrite.h>
+}
+
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <stdexcept>
@@ -13,6 +19,21 @@
 
 namespace frame_extractor::detail {
 namespace {
+
+// OpenCV encodes the 16-bit RGB samples losslessly but omits their transfer
+// function. PNG requires cICP before the first PLTE or IDAT chunk.
+void tagHdrPng(std::vector<unsigned char>& png, HdrColor color) {
+  constexpr int after_header = 8 + 12 + 13;  // signature and IHDR
+  if (png.size() < after_header || png[24] != 16 || png[25] != 2) {
+    throw std::runtime_error("Expected a 16-bit RGB PNG");
+  }
+  std::array<std::uint8_t, 16> chunk{
+      0, 0, 0, 4, 'c', 'I', 'C', 'P', color.primaries, color.transfer, 0, 1};
+  const auto crc = av_crc(
+      av_crc_get_table(AV_CRC_32_IEEE_LE), 0xffffffffU, chunk.data() + 4, 8);
+  AV_WB32(chunk.data() + 12, crc ^ 0xffffffffU);
+  png.insert(png.begin() + after_header, chunk.begin(), chunk.end());
+}
 
 bool extensionMatches(
     const std::filesystem::path& path,
@@ -40,8 +61,12 @@ ImageFileWriter::ImageFileWriter(
 
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
-    const cv::Mat& frame_bgr) const {
-  if (path.empty() || !extensionMatches(path, format_)) {
+    const cv::Mat& frame_bgr,
+    std::optional<HdrColor> hdr) const {
+  if (format_ == ImageFormat::png_hdr && (!hdr || frame_bgr.type() != CV_16UC3)) {
+    throw std::invalid_argument("HDR PNG requires a 16-bit frame with HDR color metadata");
+  }
+  if (isVideoFormat(format_) || path.empty() || !extensionMatches(path, format_)) {
     throw std::invalid_argument(
         "image path extension does not match the selected format: "
         + path.string());
@@ -65,6 +90,9 @@ void ImageFileWriter::writeAtomically(
     std::vector<unsigned char> encoded;
     if (!cv::imencode(path.extension().string(), frame_bgr, encoded, encoding_parameters_)) {
       throw std::runtime_error("encoder returned no output");
+    }
+    if (format_ == ImageFormat::png_hdr) {
+      tagHdrPng(encoded, *hdr);
     }
     std::ofstream output{output_file.temporaryPath(), std::ios::binary};
     output.write(

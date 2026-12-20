@@ -10,6 +10,17 @@
 namespace gui = frame_extractor::gui;
 using Catch::Approx;
 
+TEST_CASE("fixed interval estimates use the source rate, independent of MP4 playback") {
+  const auto timing = gui::estimateFixedInterval(60.0, 7);
+  REQUIRE(timing);
+  CHECK(timing->frames_per_second == Approx(60.0 / 7.0));
+  CHECK(timing->milliseconds_between_frames == Approx(7000.0 / 60.0));
+  CHECK(gui::estimateFixedInterval(29.97, 1)->frames_per_second == Approx(29.97));
+  CHECK_FALSE(gui::estimateFixedInterval(std::nullopt, 2));
+  CHECK_FALSE(gui::estimateFixedInterval(0.0, 32));
+  CHECK_FALSE(gui::estimateFixedInterval(60.0, 0));
+}
+
 TEST_CASE("proposed region length is positive and includes both boundary frames") {
   CHECK_FALSE(gui::estimateRegionLength(4.0, 4.0, 24.0));
   CHECK_FALSE(gui::estimateRegionLength(4.0, 3.0, 24.0));

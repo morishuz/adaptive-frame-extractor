@@ -17,6 +17,20 @@ namespace frame_extractor::gui {
 inline constexpr std::size_t metric_history_capacity = 180U;
 inline constexpr std::size_t thumbnail_history_capacity = 96U;
 
+struct FixedIntervalEstimate {
+  double frames_per_second;
+  double milliseconds_between_frames;
+};
+
+[[nodiscard]] inline std::optional<FixedIntervalEstimate> estimateFixedInterval(
+    std::optional<double> source_fps, int interval) {
+  if (!source_fps || !std::isfinite(*source_fps) || *source_fps <= 0.0 || interval <= 0) {
+    return std::nullopt;
+  }
+  const double rate = *source_fps / interval;
+  return FixedIntervalEstimate{rate, 1000.0 / rate};
+}
+
 struct RegionLengthEstimate {
   double seconds{};
   std::optional<std::int64_t> inclusive_frames;

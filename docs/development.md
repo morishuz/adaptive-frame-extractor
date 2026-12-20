@@ -35,8 +35,14 @@ src/gui/                 SDL3/ImGui desktop application
 src/cli/                 Command-line application
 tests/                   Unit and integration tests
 fixtures/                Synthetic regression videos
-configs/profiles/        Low, Medium, and High extraction profiles
+configs/profiles/        Low, Medium, High, and Ultra High extraction profiles
 ```
+
+Use FFmpeg 8 with libavfilter and its CPU `tonemap` filter. MP4 output uses
+VideoToolbox on macOS when available. The vcpkg manifest enables libaom for
+software AV1 encoding, including 10-bit output. A custom build should enable
+`--enable-libaom` for this fallback. No external FFmpeg executable or zscale
+filter is needed at runtime.
 
 The GUI and CLI share the same processing core. Keep interface and platform
 code outside `src/core`, and cover observable behaviour with tests.

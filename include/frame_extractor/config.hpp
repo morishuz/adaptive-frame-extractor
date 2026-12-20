@@ -3,12 +3,23 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace frame_extractor {
 
 enum class DisPreset { ultrafast, fast, medium };
-enum class ImageFormat { jpg, png };
+enum class ImageFormat { jpg, png, png_hdr, mp4, mp4_hdr };
+
+[[nodiscard]] constexpr bool isVideoFormat(ImageFormat format) {
+  return format == ImageFormat::mp4 || format == ImageFormat::mp4_hdr;
+}
+
+[[nodiscard]] constexpr bool isHdrFormat(ImageFormat format) {
+  return format == ImageFormat::png_hdr || format == ImageFormat::mp4_hdr;
+}
+
+[[nodiscard]] std::optional<ImageFormat> parseOutputFormat(std::string value);
 
 struct DisConfig {
   DisPreset preset{DisPreset::ultrafast};

@@ -3,7 +3,6 @@
 #include "frame_extractor/output.hpp"
 #include "frame_extractor/processor.hpp"
 
-#include <array>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -12,9 +11,7 @@
 
 namespace frame_extractor::gui {
 
-enum class SelectionChoice { low, medium, high, fixed };
-
-inline constexpr std::array supported_frame_intervals{4, 6, 8, 10, 12, 16};
+enum class SelectionChoice { low, medium, high, ultra_high, fixed };
 
 struct ProjectState {
   SelectionChoice selection{SelectionChoice::medium};

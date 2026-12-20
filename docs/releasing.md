@@ -28,10 +28,13 @@ dynamically loaded display and decoration libraries are declared explicitly.
 
 ## Tagged releases
 
-Pushing a version tag matching the CMake project version, such as `v0.2.0`,
+Update CMakeLists.txt, vcpkg.json and CHANGELOG.md together. Use an annotated
+tag with the changelog entry as its message for the public release notes.
+
+Pushing a version tag matching the CMake project version, such as `v0.3.0`,
 runs the release workflow and attaches the verified macOS, Windows, and Linux
 packages and checksums to a GitHub Release. A release-candidate tag such as
-`v0.2.0-rc.1` uses the same application version and creates a GitHub prerelease.
+`v0.3.0-rc.1` uses the same application version and creates a GitHub prerelease.
 A manual workflow run creates test artifacts without publishing a release.
 
 Use a release candidate for hands-on testing on clean machines. Once the
@@ -93,7 +96,8 @@ Test the packaged application on a clean machine without development libraries:
 - Check the icon, font, resizing, display scaling, and high-DPI rendering.
 - Choose and drag in videos; test the native input and output dialogs.
 - Load a second video and scrub repeatedly in both directions.
-- Test automatic profiles, fixed intervals, manual extraction, and JPEG/PNG.
+- Test all presets, custom intervals, manual captures, and multi-region MP4.
+- Verify SDR tone mapping, HDR PNG tags, and 10-bit HDR video at 30 fps.
 - Extract the whole video and multiple regions, including separate folders.
 - Confirm boundary frames, summaries, manifests, and duplicate protection.
 - Cancel a longer run and inspect the completed output.
@@ -115,14 +119,13 @@ DMG and SHA-256 checksum without creating a release. Test that DMG on a clean
 Mac before publishing. The current package supports Apple Silicon and macOS 14
 or newer.
 
-The existing `morishuz/homebrew-tap` can host a `frame-extractor` cask once the
-signed DMG is published. The cask must use that release's exact download URL
+Update `morishuz/homebrew-tap` after publishing the signed DMG. The cask must use that release's exact download URL
 and final SHA-256 checksum, require ARM64 and macOS Sonoma, and install
 `Frame Extractor.app`. Update its version and checksum for each release; do not
 point it at temporary Actions artifacts or an unsigned older release.
 
 To publish a macOS-only preview, supply a new `release_tag` such as
-`v0.2.0-rc.4` in that manual run. Signing must be enabled. The workflow publishes
+`v0.3.0-rc.1` in that manual run. Signing must be enabled. The workflow publishes
 only after all package and notarization checks succeed, and checks that the tag
 matches the app version. It uses the workflow token to create the release/tag,
 so this does not trigger the separate three-platform tag workflow. Leave the

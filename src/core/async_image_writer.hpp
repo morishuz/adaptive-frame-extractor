@@ -33,7 +33,10 @@ class AsyncImageWriter final {
   AsyncImageWriter(const AsyncImageWriter&) = delete;
   AsyncImageWriter& operator=(const AsyncImageWriter&) = delete;
 
-  void enqueue(std::filesystem::path path, const cv::Mat& frame_bgr);
+  void enqueue(
+      std::filesystem::path path,
+      const cv::Mat& frame_bgr,
+      std::optional<HdrColor> hdr = {});
   void finish();
 
   [[nodiscard]] std::size_t writtenCount() const;
@@ -44,6 +47,7 @@ class AsyncImageWriter final {
     std::filesystem::path path;
     cv::Mat frame_bgr;
     std::size_t memory_bytes{};
+    std::optional<HdrColor> hdr{};
   };
 
   void writeImage(const PendingImage& image) const;

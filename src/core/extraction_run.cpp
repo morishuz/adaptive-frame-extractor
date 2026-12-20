@@ -25,6 +25,11 @@ class CombinedSelectedFrameSink final : public SelectedFrameSink {
     second_.onFrameSelected(selected, frame_bgr);
   }
 
+  void onDecodedFrameSelected(const SelectedFrame& selected, const DecodedFrame& frame) override {
+    first_.onDecodedFrameSelected(selected, frame);
+    second_.onDecodedFrameSelected(selected, frame);
+  }
+
   void onSelectionUpdated(const SelectedFrame& selected) override {
     first_.onSelectionUpdated(selected);
     second_.onSelectionUpdated(selected);
@@ -76,6 +81,9 @@ ExtractionRunResult detail::runExtractionWithSource(
     }
     outcome.video_info = decoder->info();
 
+    if (isHdrFormat(request.config.output.image_format) && !outcome.video_info->hdr_color) {
+      throw std::invalid_argument("HDR export requires an HLG or PQ video");
+    }
     if (request.output_directory) {
       writer = std::make_unique<RunOutputWriter>(
           *request.output_directory, request.config, request.output_options);

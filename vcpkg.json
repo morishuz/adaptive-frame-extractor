@@ -1,6 +1,6 @@
 {
   "name": "frame-extractor-desktop",
-  "version-semver": "0.2.0",
+  "version-semver": "0.3.0",
   "builtin-baseline": "6d9d7df564a1ccdaa994e4ad39ccd4a32360867b",
   "dependencies": [
     "catch2",
@@ -8,7 +8,9 @@
       "name": "ffmpeg",
       "default-features": false,
       "features": [
+        "aom",
         "avcodec",
+        "avfilter",
         "avformat",
         "swscale"
       ]

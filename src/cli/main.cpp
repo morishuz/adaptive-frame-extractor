@@ -27,6 +27,8 @@ struct CliOptions {
   std::optional<std::filesystem::path> output_dir;
   std::size_t start_frame{};
   std::optional<std::size_t> max_frames;
+  std::optional<std::size_t> frame_interval;
+  std::optional<fe::ImageFormat> format;
 };
 
 std::atomic<fe::CancellationToken*> active_token{nullptr};
@@ -70,6 +72,8 @@ void printUsage(std::ostream& output) {
       << "Options:\n"
       << "  --config PATH           YAML configuration (built-in defaults when omitted)\n"
       << "  --output-dir PATH       Base directory for keyframes, CSV, and summary\n"
+      << "  --format FORMAT         jpg, png, png_hdr, mp4, or mp4_hdr (HDR requires HLG/PQ)\n"
+      << "  --frame-interval N      Select every Nth frame instead of adaptive selection\n"
       << "  --start-frame N         First presentation-frame index (default: 0)\n"
       << "  --max-frames N          Maximum frames to process (must be >= 1)\n"
       << "  --duration-frames N     Alias for --max-frames\n"
@@ -106,6 +110,14 @@ CliOptions parseArguments(int argc, char** argv) {
       options.config_path = requireValue(index, argc, argv, argument);
     } else if (argument == "--output-dir") {
       options.output_dir = requireValue(index, argc, argv, argument);
+    } else if (argument == "--format") {
+      options.format = fe::parseOutputFormat(std::string{requireValue(index, argc, argv, argument)});
+      if (!options.format) {
+        throw std::invalid_argument("--format must be jpg, png, png_hdr, mp4, or mp4_hdr");
+      }
+    } else if (argument == "--frame-interval") {
+      options.frame_interval = parseNonnegative(
+          requireValue(index, argc, argv, argument), argument, false);
     } else if (argument == "--start-frame") {
       options.start_frame = parseNonnegative(
           requireValue(index, argc, argv, argument), argument, true);
@@ -221,11 +233,15 @@ int main(int argc, char** argv) {
     }
 
     const auto options = parseArguments(argc, argv);
-    const auto config = options.config_path ? fe::loadConfig(*options.config_path) : fe::Config{};
+    auto config = options.config_path ? fe::loadConfig(*options.config_path) : fe::Config{};
+    if (options.format) {
+      config.output.image_format = *options.format;
+    }
     fe::CancellationToken cancellation;
     TerminalObserver observer;
-    const fe::ProcessOptions process_options{
+    fe::ProcessOptions process_options{
         options.input_video.string(), options.start_frame, options.max_frames};
+    process_options.fixed_frame_interval = options.frame_interval;
     const auto result = [&] {
       InterruptHandlerGuard interrupt_handler{cancellation};
       return fe::runExtraction(

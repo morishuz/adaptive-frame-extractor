@@ -20,14 +20,15 @@ Config loadProfile(const std::filesystem::path& directory, const char* name) {
 
 }  // namespace
 
-ProfileConfigs::ProfileConfigs(std::array<Config, 3> configs)
+ProfileConfigs::ProfileConfigs(std::array<Config, 4> configs)
     : configs_{std::move(configs)} {}
 
 ProfileConfigs ProfileConfigs::load(const std::filesystem::path& directory) {
   return ProfileConfigs{{
       loadProfile(directory, "low"),
       loadProfile(directory, "medium"),
-      loadProfile(directory, "high")}};
+      loadProfile(directory, "high"),
+      loadProfile(directory, "ultra_high")}};
 }
 
 const Config& ProfileConfigs::forSelection(SelectionChoice selection) const {
@@ -36,6 +37,8 @@ const Config& ProfileConfigs::forSelection(SelectionChoice selection) const {
       return configs_[0];
     case SelectionChoice::high:
       return configs_[2];
+    case SelectionChoice::ultra_high:
+      return configs_[3];
     case SelectionChoice::medium:
     case SelectionChoice::fixed:
       return configs_[1];

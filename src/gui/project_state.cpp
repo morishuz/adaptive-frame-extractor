@@ -43,15 +43,13 @@ SelectionChoice parseSelection(const std::string& value) {
   if (value == "high") {
     return SelectionChoice::high;
   }
+  if (value == "ultra_high") {
+    return SelectionChoice::ultra_high;
+  }
   if (value == "fixed") {
     return SelectionChoice::fixed;
   }
   return SelectionChoice::medium;
-}
-
-bool supportedFrameInterval(int interval) {
-  return std::ranges::find(supported_frame_intervals, interval)
-      != supported_frame_intervals.end();
 }
 
 }  // namespace
@@ -87,12 +85,11 @@ ProjectState ProjectStore::load(const std::filesystem::path& input_video) const 
       : 8;
   state.frame_interval = root["frame_interval"].as<int>(
       legacy_frame_interval);
-  if (!supportedFrameInterval(state.frame_interval)) {
+  if (state.frame_interval < 1) {
     state.frame_interval = 8;
   }
-  state.image_format = root["image_format"].as<std::string>("jpg") == "png"
-      ? ImageFormat::png
-      : ImageFormat::jpg;
+  state.image_format = parseOutputFormat(root["image_format"].as<std::string>("jpg"))
+      .value_or(ImageFormat::jpg);
   state.group_keyframes_by_region =
       root["group_keyframes_by_region"].as<bool>(false);
   state.playhead_seconds = root["playhead_seconds"].as<double>(0.0);
@@ -161,6 +158,8 @@ const char* selectionChoiceName(SelectionChoice selection) {
       return "medium";
     case SelectionChoice::high:
       return "high";
+    case SelectionChoice::ultra_high:
+      return "ultra_high";
     case SelectionChoice::fixed:
       return "fixed";
   }
@@ -187,7 +186,8 @@ Config configForProject(const ProjectState& state, Config profile_config) {
 
 RunOutputOptions outputOptionsForProject(const ProjectState& state) {
   return RunOutputOptions{
-      state.group_keyframes_by_region && !state.regions.empty()};
+      state.group_keyframes_by_region && !state.regions.empty()
+      && !isVideoFormat(state.image_format)};
 }
 
 std::optional<std::size_t> regionIndexAt(

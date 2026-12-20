@@ -60,6 +60,9 @@ class SelectedFrameSink {
  public:
   virtual ~SelectedFrameSink() = default;
   virtual void onFrameSelected(const SelectedFrame& selected, const cv::Mat& frame_bgr) = 0;
+  virtual void onDecodedFrameSelected(const SelectedFrame& selected, const DecodedFrame& frame) {
+    onFrameSelected(selected, frame.fullBgr());
+  }
   virtual void onSelectionUpdated(const SelectedFrame& selected) { (void)selected; }
 };
 

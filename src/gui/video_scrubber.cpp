@@ -363,6 +363,7 @@ class VideoScrubber::Impl {
         return;
       }
     }
+    snapshot_.video_info = source_->info();
     snapshot_.frame = cache_[cache_position_];
   }
 

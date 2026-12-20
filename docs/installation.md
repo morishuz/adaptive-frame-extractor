@@ -2,11 +2,10 @@
 
 Download the package for your platform from
 [GitHub Releases](https://github.com/morishuz/adaptive-frame-extractor/releases).
-The [README](../README.md#download) has direct download links.
 
 ## macOS (Apple Silicon)
 
-Requires **macOS 14 or newer**. The current macOS preview is Developer ID signed
+Requires **macOS 14 or newer**. The macOS release is Developer ID signed
 and notarized by Apple.
 
 With [Homebrew](https://brew.sh), first move any manually installed copy from
@@ -16,7 +15,7 @@ Applications to the Trash, then run:
 brew install --cask morishuz/tap/frame-extractor
 ```
 
-Or open the [DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.2.0-rc.4/Frame-Extractor-0.2.0-macOS-arm64.dmg),
+Or open the [DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.3.0/Frame-Extractor-0.3.0-macOS-arm64.dmg),
 drag **Frame Extractor.app** into **Applications**, and eject the DMG.
 Open **Frame Extractor** from Applications.
 
@@ -59,7 +58,7 @@ To uninstall, close the app and delete its extracted folder and shortcuts.
 Install the downloaded file with apt, replacing the filename if needed:
 
 ```sh
-sudo apt install ./frame-extractor_0.2.0_amd64.deb
+sudo apt install ./frame-extractor_0.3.0_amd64.deb
 ```
 
 Launch **Frame Extractor** from the applications menu and optionally pin it to
@@ -108,9 +107,3 @@ sudo apt install libdecor-0-0 libdecor-0-plugin-1-gtk
 Restart the app afterwards. Older builds compiled without libdecor support
 need a newer build as well. New builds also provide a **Quit** button and
 **Ctrl+Q**, with confirmation when extraction is running.
-
-### Release downloads
-
-The **v0.2.0-rc.3** release includes both the recommended DEB installer and the
-optional portable archive with its desktop-registration helper. Use the direct
-[download links in the README](../README.md#download).

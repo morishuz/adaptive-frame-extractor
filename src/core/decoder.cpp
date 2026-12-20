@@ -1,6 +1,8 @@
 #include "frame_extractor/decoder.hpp"
 
 #include "frame_extractor/image_processing.hpp"
+#include "av_utils.hpp"
+#include "hdr.hpp"
 #include "video_timing.hpp"
 
 #include <opencv2/imgproc.hpp>
@@ -9,7 +11,6 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
-#include <libavutil/error.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixfmt.h>
 #include <libavutil/pixdesc.h>
@@ -30,6 +31,7 @@ extern "C" {
 namespace frame_extractor {
 namespace {
 
+using detail::checkAv;
 using Clock = std::chrono::steady_clock;
 
 double elapsedSeconds(Clock::time_point start) {
@@ -106,7 +108,12 @@ cv::Mat convertToBgr(
     const AVFrame& frame,
     cv::Size destination_size,
     int scaling_flags,
-    SwsContext*& context) {
+    SwsContext*& context,
+    bool preserve_hdr = false) {
+  const auto hdr = detail::hdrColor(frame.color_trc, frame.color_primaries);
+  if (preserve_hdr && !hdr) {
+    throw std::runtime_error("HDR export requires HLG or PQ input");
+  }
   const auto source_pixel_format = sourcePixelFormat(frame);
   context = sws_getCachedContext(
       context,
@@ -115,7 +122,7 @@ cv::Mat convertToBgr(
       source_pixel_format.format,
       destination_size.width,
       destination_size.height,
-      AV_PIX_FMT_BGR24,
+      hdr ? AV_PIX_FMT_BGR48 : AV_PIX_FMT_BGR24,
       scaling_flags,
       nullptr,
       nullptr,
@@ -125,7 +132,7 @@ cv::Mat convertToBgr(
   }
   configureColorspace(*context, frame, source_pixel_format.full_range);
 
-  cv::Mat bgr(destination_size, CV_8UC3);
+  cv::Mat bgr(destination_size, hdr ? CV_16UC3 : CV_8UC3);
   std::array<std::uint8_t*, 4> destination_data{bgr.data, nullptr, nullptr, nullptr};
   std::array<int, 4> destination_linesize{static_cast<int>(bgr.step[0]), 0, 0, 0};
   const int converted_rows = sws_scale(
@@ -139,7 +146,7 @@ cv::Mat convertToBgr(
   if (converted_rows != destination_size.height) {
     throw std::runtime_error("Video color conversion returned an incomplete frame");
   }
-  return bgr;
+  return hdr && !preserve_hdr ? detail::toneMapHable(bgr, *hdr) : bgr;
 }
 
 cv::Mat convertToGray(
@@ -287,11 +294,12 @@ cv::Mat applyDisplayRotation(cv::Mat image, int rotation_degrees) {
 cv::Mat convertToBgrOnce(
     const AVFrame& frame,
     cv::Size destination_size,
-    int scaling_flags) {
+    int scaling_flags,
+    bool preserve_hdr = false) {
   SwsContext* context = nullptr;
   try {
     auto bgr = convertToBgr(
-        frame, destination_size, scaling_flags, context);
+        frame, destination_size, scaling_flags, context, preserve_hdr);
     sws_freeContext(context);
     return bgr;
   } catch (...) {
@@ -357,18 +365,6 @@ std::function<cv::Mat(int, int)> previewBgrRenderer(
         convertToBgrOnce(*frame, destination_size, SWS_AREA),
         rotation_degrees);
   };
-}
-
-std::string avError(int code) {
-  std::array<char, AV_ERROR_MAX_STRING_SIZE> buffer{};
-  av_strerror(code, buffer.data(), buffer.size());
-  return std::string{buffer.data()};
-}
-
-void checkAv(int code, const std::string& operation) {
-  if (code < 0) {
-    throw std::runtime_error(operation + ": " + avError(code));
-  }
 }
 
 AVPixelFormat selectHardwarePixelFormat(
@@ -468,6 +464,7 @@ class VideoDecoder::Impl {
         throw std::bad_alloc{};
       }
 
+      info_.hdr_color = detail::hdrColor(codec_->color_trc, codec_->color_primaries);
       info_.rotation_degrees = displayRotation(*stream_->codecpar);
       const bool swaps_dimensions = info_.rotation_degrees == 90
           || info_.rotation_degrees == 270;
@@ -537,7 +534,7 @@ class VideoDecoder::Impl {
       const int receive_result = avcodec_receive_frame(codec_, frame_);
       if (receive_result == 0) {
         const double packet_decode_seconds = elapsedSeconds(read_started);
-        const AVFrame* decoded_frame = frame_;
+        AVFrame* decoded_frame = frame_;
         double hardware_transfer_seconds = 0.0;
         if (frame_->format == hardware_pixel_format_) {
           info_.hardware_accelerated_decode = true;
@@ -551,6 +548,24 @@ class VideoDecoder::Impl {
               "Cannot copy hardware-decoded frame metadata");
           hardware_transfer_seconds = elapsedSeconds(transfer_started);
           decoded_frame = software_frame_;
+        }
+        // Some hardware decoders leave color tags only on the stream.
+        if (decoded_frame->color_trc == AVCOL_TRC_UNSPECIFIED) {
+          decoded_frame->color_trc = stream_->codecpar->color_trc;
+        }
+        if (decoded_frame->color_primaries == AVCOL_PRI_UNSPECIFIED) {
+          decoded_frame->color_primaries = stream_->codecpar->color_primaries;
+        }
+        if (decoded_frame->colorspace == AVCOL_SPC_UNSPECIFIED) {
+          decoded_frame->colorspace = stream_->codecpar->color_space;
+        }
+        if (decoded_frame->color_range == AVCOL_RANGE_UNSPECIFIED) {
+          decoded_frame->color_range = stream_->codecpar->color_range;
+        }
+        info_.hdr_color = detail::hdrColor(
+            decoded_frame->color_trc, decoded_frame->color_primaries);
+        if (info_.hdr_color && decoded_frame->colorspace == AVCOL_SPC_UNSPECIFIED) {
+          decoded_frame->colorspace = AVCOL_SPC_BT2020_NCL;
         }
         return convertFrame(
             *decoded_frame, packet_decode_seconds, hardware_transfer_seconds);
@@ -686,11 +701,11 @@ class VideoDecoder::Impl {
     } else if (!defer_full_bgr_) {
       bgr = std::move(converted);
     }
+    auto retained_frame = defer_full_bgr_ || info_.hdr_color ? cloneFrame(frame) : nullptr;
     if (defer_full_bgr_) {
-      auto retained_frame = cloneFrame(frame);
       render_bgr = fullBgrRenderer(retained_frame, info_.rotation_degrees);
       render_preview_bgr = previewBgrRenderer(
-          std::move(retained_frame), info_.rotation_degrees);
+          retained_frame, info_.rotation_degrees);
     }
 
     const std::int64_t raw_pts = frame.best_effort_timestamp;
@@ -723,7 +738,9 @@ class VideoDecoder::Impl {
             analysis_conversion_method},
         std::move(analysis_gray),
         std::move(render_bgr),
-        std::move(render_preview_bgr)};
+        std::move(render_preview_bgr),
+        info_.hdr_color ? std::move(retained_frame) : nullptr,
+        info_.rotation_degrees};
   }
 
   void cleanup() noexcept {
@@ -783,6 +800,21 @@ std::optional<double> VideoInfo::estimatedDurationSeconds() const {
 
 std::optional<double> DecodedFrame::ptsSeconds() const {
   return pts ? std::optional<double>{time_base.toSeconds(*pts)} : std::nullopt;
+}
+
+std::optional<HdrColor> DecodedFrame::hdrColor() const {
+  return hdr_frame
+      ? detail::hdrColor(hdr_frame->color_trc, hdr_frame->color_primaries)
+      : std::nullopt;
+}
+
+cv::Mat DecodedFrame::hdrBgr16() const {
+  if (!hdr_frame) {
+    throw std::runtime_error("HDR export requires HLG or PQ input");
+  }
+  return applyDisplayRotation(
+      convertToBgrOnce(*hdr_frame, {hdr_frame->width, hdr_frame->height}, SWS_BILINEAR, true),
+      rotation_degrees);
 }
 
 const cv::Mat& DecodedFrame::fullBgr() const {

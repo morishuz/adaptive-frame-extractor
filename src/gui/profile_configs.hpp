@@ -15,9 +15,9 @@ class ProfileConfigs {
   [[nodiscard]] const Config& forSelection(SelectionChoice selection) const;
 
  private:
-  explicit ProfileConfigs(std::array<Config, 3> configs);
+  explicit ProfileConfigs(std::array<Config, 4> configs);
 
-  std::array<Config, 3> configs_;
+  std::array<Config, 4> configs_;
 };
 
 }  // namespace frame_extractor::gui

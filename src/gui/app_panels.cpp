@@ -104,33 +104,51 @@ ControlSidebarResult drawControlSidebar(
   drawCompactPathLabel(view.output_directory, "Not selected");
 
   ImGui::SeparatorText("Output options");
-  ImGui::TextUnformatted("Image format");
   ImGui::BeginDisabled(!view.controls_enabled);
-  if (ImGui::RadioButton("JPEG", project.image_format == ImageFormat::jpg)) {
-    project.image_format = ImageFormat::jpg;
-    result.project_changed = true;
-  }
-  ImGui::SameLine();
-  if (ImGui::RadioButton(
-          "PNG (lossless)", project.image_format == ImageFormat::png)) {
-    project.image_format = ImageFormat::png;
-    result.project_changed = true;
+  const auto formatLabel = [](ImageFormat format) {
+    switch (format) {
+      case ImageFormat::jpg: return "JPEG";
+      case ImageFormat::png: return "PNG (8-bit)";
+      case ImageFormat::png_hdr: return "PNG HDR (16-bit)";
+      case ImageFormat::mp4: return "MP4 (8-bit, 30 fps)";
+      case ImageFormat::mp4_hdr: return "MP4 HDR (10-bit, 30 fps)";
+    }
+    return "";
+  };
+  ImGui::SetNextItemWidth(-1.0F);
+  if (ImGui::BeginCombo("##Output format", formatLabel(project.image_format))) {
+    for (const auto format : {ImageFormat::jpg, ImageFormat::png, ImageFormat::png_hdr,
+                              ImageFormat::mp4, ImageFormat::mp4_hdr}) {
+      if (isHdrFormat(format) && !view.hdr_input) {
+        continue;
+      }
+      if (ImGui::Selectable(formatLabel(format), project.image_format == format)) {
+        project.image_format = format;
+        result.project_changed = true;
+      }
+    }
+    ImGui::EndCombo();
   }
   ImGui::EndDisabled();
+  if (view.hdr_input) {
+    ImGui::TextDisabled("%s", isHdrFormat(project.image_format)
+        ? "Preserve HDR" : "HDR to SDR (Hable)");
+  }
   ImGui::Spacing();
-  ImGui::BeginDisabled(!view.controls_enabled || project.regions.empty());
-  if (ImGui::Checkbox(
-          "Separate region folders",
-          &project.group_keyframes_by_region)) {
-    result.project_changed = true;
-  }
-  ImGui::EndDisabled();
-  if (project.regions.empty()) {
-    ImGui::SetItemTooltip("Define one or more regions to enable region folders.");
+  if (isVideoFormat(project.image_format)) {
+    ImGui::TextDisabled("One silent video across all regions");
+  } else {
+    ImGui::BeginDisabled(!view.controls_enabled || project.regions.empty());
+    if (ImGui::Checkbox("Separate region folders", &project.group_keyframes_by_region)) {
+      result.project_changed = true;
+    }
+    ImGui::EndDisabled();
+    if (project.regions.empty()) {
+      ImGui::SetItemTooltip("Define one or more regions to enable region folders.");
+    }
   }
 
   ImGui::SeparatorText("Extraction");
-  ImGui::TextUnformatted("Selection");
   ImGui::BeginDisabled(!view.controls_enabled);
   const auto profileRadio = [&](const char* label, SelectionChoice choice) {
     if (ImGui::RadioButton(label, project.selection == choice)) {
@@ -138,35 +156,40 @@ ControlSidebarResult drawControlSidebar(
       result.project_changed = true;
     }
   };
+  const float second_column = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x * 0.5F;
   profileRadio("Low", SelectionChoice::low);
-  ImGui::SameLine();
+  ImGui::SameLine(second_column);
   profileRadio("Medium", SelectionChoice::medium);
-  ImGui::SameLine();
   profileRadio("High", SelectionChoice::high);
-  ImGui::SameLine();
+  ImGui::SameLine(second_column);
+  profileRadio("Ultra High", SelectionChoice::ultra_high);
   profileRadio("Fixed interval", SelectionChoice::fixed);
   if (project.selection == SelectionChoice::fixed) {
-    ImGui::TextUnformatted("Frame ratio");
-    for (const int interval : supported_frame_intervals) {
-      const std::string label = "1/" + std::to_string(interval);
-      if (ImGui::RadioButton(label.c_str(), project.frame_interval == interval)) {
-        project.frame_interval = interval;
-        result.project_changed = true;
-      }
-      if (interval != supported_frame_intervals.back()) {
-        ImGui::SameLine();
-      }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Frame ratio   1 /");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0F);
+    if (ImGui::InputInt("##Frame interval", &project.frame_interval, 1, 10)) {
+      project.frame_interval = std::max(1, project.frame_interval);
+      result.project_changed = true;
     }
-    if (view.source_fps) {
+    ImGui::SetItemTooltip("Select every Nth source frame. Set 1 for every frame.");
+    if (const auto estimate = estimateFixedInterval(view.source_fps, project.frame_interval)) {
       ImGui::TextDisabled(
-          "Approximately %.2f fps",
-          *view.source_fps / static_cast<double>(project.frame_interval));
+          "Est. %.4g fps  /  %.5g ms apart",
+          estimate->frames_per_second,
+          estimate->milliseconds_between_frames);
+      ImGui::SetItemTooltip(
+          "Based on average source fps. MP4 playback is always 30 fps.");
+    } else {
+      ImGui::TextDisabled("Source frame rate unavailable");
     }
   }
   ImGui::EndDisabled();
 
   const bool can_start = view.controls_enabled
-      && !view.input_video.empty() && !view.output_directory.empty();
+      && !view.input_video.empty() && !view.output_directory.empty()
+      && (!isHdrFormat(project.image_format) || view.hdr_input);
   ImGui::SeparatorText("Actions");
   ImGui::BeginDisabled(!can_start);
   const char* const start_label = isTerminal(view.snapshot.phase)

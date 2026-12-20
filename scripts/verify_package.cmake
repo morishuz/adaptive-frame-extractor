@@ -32,10 +32,11 @@ if(NOT _libraries)
   message(FATAL_ERROR "No runtime libraries were packaged")
 endif()
 foreach(resource bin/fonts/InterVariable.ttf bin/icons/FrameExtractor.png
-    bin/configs/low.yaml bin/configs/medium.yaml bin/configs/high.yaml
+    bin/configs/low.yaml bin/configs/medium.yaml bin/configs/high.yaml bin/configs/ultra_high.yaml
     share/frame-extractor/LICENSE share/frame-extractor/THIRD_PARTY_NOTICES.md
     share/frame-extractor/licenses/Inter-LICENSE.txt
     share/frame-extractor/licenses/ImGui-LICENSE.txt
+    share/frame-extractor/licenses/third-party/aom.txt
     share/frame-extractor/licenses/third-party/ffmpeg.txt
     share/frame-extractor/licenses/third-party/opencv4.txt
     share/frame-extractor/licenses/third-party/sdl3.txt

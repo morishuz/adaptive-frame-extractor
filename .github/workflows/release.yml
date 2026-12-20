@@ -89,5 +89,5 @@ jobs:
             "$LINUX_DEB" "$LINUX_DEB.sha256" \
             --verify-tag \
             --title "Frame Extractor $GITHUB_REF_NAME" \
-            --generate-notes \
+            --notes-from-tag \
             "${release_flags[@]}"

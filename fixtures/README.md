@@ -17,7 +17,10 @@ The committed media fixtures are base64-wrapped so they remain portable through 
 | `planar_12bit_ffv1.mkv.b64` | FFV1, 32x24, one 12-bit planar YUV frame | Native high-bit-depth luma analysis conversion |
 | `planar_16bit_ffv1.mkv.b64` | FFV1, 32x24, one 16-bit planar YUV frame | Native high-bit-depth luma analysis conversion |
 
-All imagery is generated from FFmpeg's synthetic test sources and contains no personal footage. The small clips are committed so CI does not need encoders, and so decoder behavior is tested against fixed bytes.
+All imagery is synthetic. The HLG (`arib-std-b67.mkv.b64`) and PQ
+(`smpte2084.mkv.b64`) fixtures are 96×64 BT.2020 limited-range 10-bit FFV1 at
+5 fps. Each has five frames with a neutral ramp, a color patch and an increasing
+grey level. MP4 integration tests encode and decode these clips locally.
 
 The long CFR fixture also freezes the Medium profile's selected frame sequence.
 This catches unintended extraction changes while allowing diagnostic scores and

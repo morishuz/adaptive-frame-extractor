@@ -12,6 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace frame_extractor {
 namespace {
@@ -153,17 +154,11 @@ ImageFormat parseImageFormat(const YAML::Node& parent, ImageFormat fallback) {
   if (!node) {
     return fallback;
   }
-  auto value = lowercase(node.as<std::string>());
-  if (value == "jpeg") {
-    value = "jpg";
+  if (const auto format = parseOutputFormat(node.as<std::string>())) {
+    return *format;
   }
-  if (value == "jpg") {
-    return ImageFormat::jpg;
-  }
-  if (value == "png") {
-    return ImageFormat::png;
-  }
-  throw std::invalid_argument("output.image_format must be one of: jpg, jpeg, png");
+  throw std::invalid_argument(
+      "output.image_format must be one of: jpg, jpeg, png, png_hdr, mp4, mp4_hdr");
 }
 
 YAML::Node colorNode(const std::array<std::uint8_t, 3>& color) {
@@ -373,12 +368,32 @@ std::string toString(DisPreset preset) {
   throw std::logic_error("Unknown DIS preset");
 }
 
+std::optional<ImageFormat> parseOutputFormat(std::string value) {
+  value = lowercase(std::move(value));
+  if (value == "jpeg") {
+    return ImageFormat::jpg;
+  }
+  for (const auto format : {ImageFormat::jpg, ImageFormat::png, ImageFormat::png_hdr,
+                            ImageFormat::mp4, ImageFormat::mp4_hdr}) {
+    if (value == toString(format)) {
+      return format;
+    }
+  }
+  return std::nullopt;
+}
+
 std::string toString(ImageFormat format) {
   switch (format) {
     case ImageFormat::jpg:
       return "jpg";
     case ImageFormat::png:
       return "png";
+    case ImageFormat::png_hdr:
+      return "png_hdr";
+    case ImageFormat::mp4:
+      return "mp4";
+    case ImageFormat::mp4_hdr:
+      return "mp4_hdr";
   }
   throw std::logic_error("Unknown image format");
 }

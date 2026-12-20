@@ -37,6 +37,9 @@ TEST_CASE("bundled GUI profiles preserve the current density ordering") {
   expected_high.trigger.main_threshold_analysis_px = 62.5;
   expected_high.trigger.min_in_bounds_ratio = 0.55;
   CHECK(high == expected_high);
+  auto expected_ultra = high;
+  expected_ultra.trigger.main_threshold_analysis_px = 40.0;
+  CHECK(profiles.forSelection(gui::SelectionChoice::ultra_high) == expected_ultra);
 }
 
 TEST_CASE("per-video GUI project state round trips profiles and regions") {
@@ -66,6 +69,20 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   CHECK(loaded.regions[0] == fe::TimeRange{2.0, 4.0});
   CHECK(loaded.regions[1] == fe::TimeRange{8.0, 10.0});
 
+  for (const int interval : {1, 2, 7, 32, 175}) {
+    saved.frame_interval = interval;
+    saved.image_format = interval == 2 ? fe::ImageFormat::mp4_hdr : fe::ImageFormat::png_hdr;
+    store.save(input_video, saved);
+    const auto restored = store.load(input_video);
+    CHECK(restored.image_format == saved.image_format);
+    CHECK(gui::processOptionsForProject(restored, "video").fixed_frame_interval
+          == static_cast<std::size_t>(interval));
+    CHECK(gui::outputOptionsForProject(restored).group_keyframes_by_region == (interval != 2));
+  }
+  saved.selection = gui::SelectionChoice::ultra_high;
+  store.save(input_video, saved);
+  CHECK(store.load(input_video).selection == saved.selection);
+
   const auto state_file = std::filesystem::directory_iterator{directory / "state"}->path();
   std::ofstream legacy{state_file, std::ios::binary | std::ios::trunc};
   legacy << "selection: fixed\nfixed_fps: 12\nplayhead_seconds: 0\n";
@@ -73,6 +90,9 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   const auto loaded_legacy = store.load(input_video);
   CHECK(loaded_legacy.frame_interval == 12);
   CHECK(loaded_legacy.image_format == fe::ImageFormat::jpg);
+
+  std::ofstream{state_file} << "selection: fixed\nframe_interval: 0\n";
+  CHECK(store.load(input_video).frame_interval == 8);
 
   std::ofstream malformed{state_file, std::ios::binary | std::ios::trunc};
   malformed << "regions: [\n";

@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+struct AVFrame;
+
 namespace frame_extractor {
 
 struct Rational {
@@ -17,6 +19,13 @@ struct Rational {
 
   [[nodiscard]] double toSeconds(std::int64_t value) const;
   bool operator==(const Rational&) const = default;
+};
+
+// H.273 identifiers carried by the video stream and the PNG cICP chunk.
+struct HdrColor {
+  std::uint8_t primaries{};
+  std::uint8_t transfer{};
+  bool operator==(const HdrColor&) const = default;
 };
 
 struct VideoInfo {
@@ -31,6 +40,7 @@ struct VideoInfo {
   std::optional<double> start_time_seconds{};
   bool exact_frame_indices_after_seek{};
   bool hardware_accelerated_decode{};
+  std::optional<HdrColor> hdr_color{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
   [[nodiscard]] std::optional<double> estimatedDurationSeconds() const;
@@ -60,6 +70,12 @@ struct DecodedFrame {
   cv::Mat analysis_gray{};
   std::function<cv::Mat()> render_bgr{};
   std::function<cv::Mat(int, int)> render_preview_bgr{};
+  // HDR exports use the original decoded samples, independently of SDR previews.
+  std::shared_ptr<const AVFrame> hdr_frame{};
+  int rotation_degrees{};
+
+  [[nodiscard]] std::optional<HdrColor> hdrColor() const;
+  [[nodiscard]] cv::Mat hdrBgr16() const;
 
   [[nodiscard]] std::optional<double> ptsSeconds() const;
   [[nodiscard]] const cv::Mat& fullBgr() const;

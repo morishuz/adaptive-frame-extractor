@@ -9,7 +9,7 @@ endif()
 
 project(
   frame_extractor_desktop
-  VERSION 0.2.0
+  VERSION 0.3.0
   DESCRIPTION "Native frame extractor processing core and desktop application"
   LANGUAGES CXX
 )
@@ -86,12 +86,14 @@ add_library(frame_extractor_core
   src/core/config.cpp
   src/core/decoder.cpp
   src/core/extraction_run.cpp
+  src/core/hdr.cpp
   src/core/image_processing.cpp
   src/core/image_writer.cpp
   src/core/output.cpp
   src/core/processor.cpp
   src/core/run_files.cpp
   src/core/tracking.cpp
+  src/core/video_writer.cpp
 )
 add_library(frame_extractor::core ALIAS frame_extractor_core)
 add_dependencies(frame_extractor_core frame_extractor_build_info)
@@ -215,6 +217,7 @@ if(FRAME_EXTRACTOR_BUILD_GUI)
       configs/profiles/low.yaml
       configs/profiles/medium.yaml
       configs/profiles/high.yaml
+      configs/profiles/ultra_high.yaml
       LICENSE
       THIRD_PARTY_NOTICES.md
     )
@@ -228,6 +231,7 @@ if(FRAME_EXTRACTOR_BUILD_GUI)
       configs/profiles/low.yaml
       configs/profiles/medium.yaml
       configs/profiles/high.yaml
+      configs/profiles/ultra_high.yaml
       PROPERTIES
       MACOSX_PACKAGE_LOCATION "Resources/configs"
     )
@@ -254,7 +258,8 @@ if(FRAME_EXTRACTOR_BUILD_GUI)
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/FrameExtractor.png"
       "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/low.yaml"
       "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/medium.yaml"
-      "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/high.yaml")
+      "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/high.yaml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/ultra_high.yaml")
     add_custom_command(TARGET frame_extractor_gui POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:frame_extractor_gui>/fonts"
@@ -271,6 +276,7 @@ if(FRAME_EXTRACTOR_BUILD_GUI)
         "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/low.yaml"
         "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/medium.yaml"
         "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/high.yaml"
+        "${CMAKE_CURRENT_SOURCE_DIR}/configs/profiles/ultra_high.yaml"
         "$<TARGET_FILE_DIR:frame_extractor_gui>/configs"
       VERBATIM
     )

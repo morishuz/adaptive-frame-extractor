@@ -5,6 +5,10 @@
 
 #include <opencv2/core/version.hpp>
 
+extern "C" {
+#include <libavutil/pixfmt.h>
+}
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -234,7 +238,8 @@ class SummaryReport {
 std::string imageFilename(const SelectedFrame& selected, ImageFormat format) {
   std::ostringstream name;
   name << "keyframe_" << std::setfill('0') << std::setw(4) << selected.keyframe_index
-       << '_' << std::setw(6) << selected.decoded_frame_index << '.' << toString(format);
+       << '_' << std::setw(6) << selected.decoded_frame_index << '.'
+       << (format == ImageFormat::png_hdr ? "png" : toString(format));
   return name.str();
 }
 
@@ -351,19 +356,31 @@ std::string buildSummary(
         "Selection",
         "Adaptive (" + humanize(process_options.selection_profile) + " profile)");
   }
-  if (image_format == ImageFormat::jpg) {
+  if (video_info.hdr_color) {
+    summary.field("Source transfer", video_info.hdr_color->transfer == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "PQ");
+    summary.field("HDR conversion", isHdrFormat(image_format)
+        ? "Preserved (no tone mapping)" : "Hable to BT.709 SDR");
+  }
+  if (isVideoFormat(image_format)) {
+    summary.field("Video format", isHdrFormat(image_format)
+        ? "MP4, 10-bit HDR, 30 fps" : "MP4, 8-bit SDR, 30 fps");
+    summary.field("Output duration", formatSeconds(
+        static_cast<double>(result.selected_frames.size()) / 30.0));
+  } else if (image_format == ImageFormat::jpg) {
     summary.field(
         "Image format",
         "JPEG, quality " + std::to_string(encoding_settings.jpeg_quality));
   } else {
     summary.field(
         "Image format",
-        "PNG, compression level "
+        std::string{image_format == ImageFormat::png_hdr
+            ? "PNG, 16-bit HDR, compression level " : "PNG, compression level "}
             + std::to_string(encoding_settings.png_compression_level));
   }
   summary.field(
       "Keyframe layout",
-      group_keyframes_by_region ? "One directory per region" : "Single directory");
+      isVideoFormat(image_format) ? "One video in selection order"
+          : group_keyframes_by_region ? "One directory per region" : "Single directory");
   summary.field(
       "Manifest",
       "keyframes.csv (schema " + std::to_string(keyframesCsvSchemaVersion) + ')');
@@ -498,6 +515,9 @@ std::filesystem::path keyframeRelativePath(
     ImageFormat format,
     bool group_by_region) {
   std::filesystem::path path{"keyframes"};
+  if (isVideoFormat(format)) {
+    return path / "keyframes.mp4";
+  }
   if (group_by_region) {
     path /= regionDirectoryName(selected.region_index);
   }

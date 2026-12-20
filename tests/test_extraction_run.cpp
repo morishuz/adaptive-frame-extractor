@@ -4,7 +4,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <opencv2/imgcodecs.hpp>
+
+extern "C" {
+#include <libavformat/avformat.h>
+#include <libavutil/pixdesc.h>
+}
+
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -154,4 +162,103 @@ TEST_CASE("run reports retain decoder metadata discovered while processing") {
   REQUIRE(label != std::string::npos);
   CHECK(summary.substr(label, summary.find('\n', label) - label).ends_with("Yes"));
   std::filesystem::remove_all(output);
+}
+
+TEST_CASE("HDR PNGs preserve the samples and declare full-range RGB HLG or PQ") {
+  for (const bool hlg : {true, false}) {
+    const MaterializedFixture fixture{hlg ? "arib-std-b67.mkv" : "smpte2084.mkv"};
+    const auto output = uniqueOutputDirectory("hdr_png");
+    fe::Config config;
+    config.output.image_format = fe::ImageFormat::png_hdr;
+    fe::ProcessOptions options;
+    options.max_frames = 1;
+    options.fixed_frame_interval = 2;
+    const auto run = fe::runExtraction({fixture.path(), output, config, options, {}});
+    INFO(run.error);
+    REQUIRE(run.outputs_finalized);
+    REQUIRE(run.output_paths);
+    CHECK(fe::loadConfig(run.output_paths->config_path) == config);
+    const auto path = run.output_paths->keyframe_dir / "keyframe_0000_000000.png";
+    const auto png = readText(path);
+    const auto tag = png.find("cICP");
+    REQUIRE(tag != std::string::npos);
+    CHECK(tag < png.find("IDAT"));
+    CHECK(png.substr(tag + 4, 4) == std::string(hlg ? "\x09\x12\0\1" : "\x09\x10\0\1", 4));
+    auto saved = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+    REQUIRE(saved.type() == CV_16UC3);
+    fe::VideoDecoder decoder{fixture.path()};
+    const auto original = decoder.read();
+    REQUIRE(original);
+    CHECK(cv::norm(saved, original->hdrBgr16(), cv::NORM_INF) == 0);
+    std::filesystem::remove_all(output);
+  }
+}
+
+TEST_CASE("MP4 concatenates keyframes at 30 fps with one manifest row per source timestamp") {
+  const MaterializedFixture fixture{"arib-std-b67.mkv"};
+  for (const bool hdr : {false, true}) {
+    CAPTURE(hdr);
+    const auto output = uniqueOutputDirectory("mp4");
+    fe::Config config;
+    config.output.image_format = hdr ? fe::ImageFormat::mp4_hdr : fe::ImageFormat::mp4;
+    fe::ProcessOptions options;
+    options.fixed_frame_interval = 2;
+    options.regions = {{0.0, 0.2}, {0.6, 0.8}};
+    const auto run = fe::runExtraction({fixture.path(), output, config, options, {true}});
+    INFO(run.error);
+    REQUIRE(run.outputs_finalized);
+    REQUIRE(run.output_paths);
+    CHECK(fe::loadConfig(run.output_paths->config_path) == config);
+    CHECK(run.processing.selected_frames.size() == 4U);
+    const auto& paths = *run.output_paths;
+    const auto file = paths.keyframe_dir / "keyframes.mp4";
+    CHECK_FALSE(std::filesystem::exists(paths.keyframe_dir / "keyframes.part.mp4"));
+    const auto manifest = readText(paths.manifest_path);
+    CHECK(manifest.find("keyframes/keyframes.mp4,0,0,0,0,0,") != std::string::npos);
+    CHECK(manifest.find("keyframes/keyframes.mp4,2,3,1,600,0.6,") != std::string::npos);
+
+    AVFormatContext* input = nullptr;
+    REQUIRE(avformat_open_input(&input, file.string().c_str(), nullptr, nullptr) == 0);
+    const auto close = [](AVFormatContext* ptr) { avformat_close_input(&ptr); };
+    {
+      const std::unique_ptr<AVFormatContext, decltype(close)> context{input, close};
+      REQUIRE(avformat_find_stream_info(input, nullptr) >= 0);
+      REQUIRE(input->nb_streams == 1);
+      const auto* params = input->streams[0]->codecpar;
+      const auto* desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(params->format));
+      REQUIRE(desc);
+      CHECK(desc->comp[0].depth == (hdr ? 10 : 8));
+      CHECK(params->color_trc == (hdr ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_BT709));
+      CHECK(params->color_primaries == (hdr ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709));
+
+      fe::VideoDecoder decoder{file};
+      CHECK(decoder.info().average_frame_rate == fe::Rational{30, 1});
+      CHECK(decoder.info().hdr_color.has_value() == hdr);
+      int previous = -1;
+      for (int i = 0; i < 4; ++i) {
+        auto frame = decoder.read();
+        REQUIRE(frame);
+        REQUIRE(frame->ptsSeconds());
+        CHECK(std::abs(*frame->ptsSeconds() - i / 30.0) < 0.00001);
+        const int level = frame->fullBgr().at<cv::Vec3b>(48, 32)[1];
+        CHECK(level > previous);
+        previous = level;
+      }
+      CHECK_FALSE(decoder.read());
+    }
+    std::filesystem::remove_all(output);
+  }
+}
+
+TEST_CASE("HDR output modes reject SDR input before creating a run") {
+  const MaterializedFixture fixture{"planar_10bit_ffv1.mkv"};
+  for (const auto format : {fe::ImageFormat::png_hdr, fe::ImageFormat::mp4_hdr}) {
+    const auto output = uniqueOutputDirectory("no_hdr");
+    fe::Config config;
+    config.output.image_format = format;
+    const auto run = fe::runExtraction({fixture.path(), output, config, {}, {}});
+    CHECK(run.status == fe::ExtractionRunStatus::failed);
+    CHECK(run.error.find("HLG or PQ") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(output));
+  }
 }

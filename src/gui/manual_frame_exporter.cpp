@@ -107,7 +107,11 @@ std::filesystem::path outputPath(
     filename << "frame_" << std::setfill('0') << std::setw(6)
              << std::max<std::int64_t>(0, frame.decoded_frame_index);
   }
-  filename << '.' << toString(image_format);
+  if (image_format == ImageFormat::png_hdr) {
+    filename << "_hdr.png";
+  } else {
+    filename << '.' << toString(image_format);
+  }
   return directory / filename.str();
 }
 
@@ -248,7 +252,9 @@ class ManualFrameExporter::Impl {
 
       if (!already_exists) {
         detail::ImageFileWriter{image_format}.writeAtomically(
-            output_path, selected->fullBgr());
+            output_path,
+            image_format == ImageFormat::png_hdr ? selected->hdrBgr16() : selected->fullBgr(),
+            selected->hdrColor());
       }
 
       std::lock_guard lock{mutex_};

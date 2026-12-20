@@ -333,3 +333,18 @@ TEST_CASE("manual export uses the original timestamp of a real VFR frame") {
   REQUIRE_FALSE(image.empty());
   CHECK(cv::norm(image, last->fullBgr(), cv::NORM_INF) == 0.0);
 }
+
+TEST_CASE("manual HDR and standard PNG captures coexist at the same timestamp") {
+  const fe::test::MaterializedFixture fixture{"arib-std-b67.mkv"};
+  TestDirectory output{"frame_extractor_manual_hdr"};
+  gui::ManualFrameExporter exporter;
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png));
+  const auto sdr = waitForTerminal(exporter);
+  REQUIRE(sdr.phase == gui::ManualFrameExportPhase::complete);
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png_hdr));
+  const auto hdr = waitForTerminal(exporter);
+  REQUIRE(hdr.phase == gui::ManualFrameExportPhase::complete);
+  CHECK(sdr.output_path != hdr.output_path);
+  CHECK(cv::imread(sdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_8UC3);
+  CHECK(cv::imread(hdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
+}

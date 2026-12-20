@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       release_tag:
-        description: Optional new preview tag to publish after verification (e.g. v0.2.0-rc.4)
+        description: Optional new preview tag to publish after verification (e.g. v0.3.0-rc.1)
         type: string
         default: ''
   workflow_call:
@@ -271,4 +271,4 @@ jobs:
           gh release create "$RELEASE_TAG" "$DMG" "$DMG.sha256" \
             --target "$GITHUB_SHA" --prerelease \
             --title "Frame Extractor $RELEASE_TAG — signed macOS preview" \
-            --notes "Apple Silicon, macOS 14 or newer. Developer ID signed and notarized by Apple, with a stapled notarization ticket. This preview contains only the macOS package; Windows and Linux downloads remain available in v0.2.0-rc.3."
+            --notes "Apple Silicon, macOS 14 or newer. Developer ID signed and notarized by Apple, with a stapled notarization ticket. This preview contains only the macOS package."

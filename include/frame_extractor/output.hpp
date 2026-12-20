@@ -13,6 +13,7 @@ namespace frame_extractor {
 
 namespace detail {
 class AsyncImageWriter;
+class VideoWriter;
 }
 
 inline constexpr int keyframesCsvSchemaVersion = 5;
@@ -41,6 +42,8 @@ class RunOutputWriter final : public SelectedFrameSink {
 
   void onFrameSelected(const SelectedFrame& selected, const cv::Mat& frame_bgr) override;
 
+  void onDecodedFrameSelected(const SelectedFrame& selected, const DecodedFrame& frame) override;
+
   // Drains queued encodes, writes the manifest and summary, and returns the
   // processing runtime with the remaining writer-drain time included. This is
   // a one-shot operation.
@@ -61,7 +64,8 @@ class RunOutputWriter final : public SelectedFrameSink {
   RunOutputOptions options_;
   RunPaths paths_;
   std::unique_ptr<detail::AsyncImageWriter> image_writer_;
-  std::size_t enqueued_images_{};
+  std::unique_ptr<detail::VideoWriter> video_writer_;
+  std::size_t enqueued_frames_{};
   bool finalized_{};
 };
 

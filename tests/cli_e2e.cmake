@@ -86,4 +86,18 @@ foreach(expected_pattern
   endif()
 endforeach()
 
+execute_process(
+  COMMAND "${CLI}" "${INPUT_VIDEO}" --format png --frame-interval 3
+          --output-dir "${TEST_ROOT}/fixed"
+  OUTPUT_QUIET
+  COMMAND_ERROR_IS_FATAL ANY
+  TIMEOUT 30
+)
+file(GLOB fixed_run LIST_DIRECTORIES true "${TEST_ROOT}/fixed/*")
+foreach(image keyframe_0000_000000.png keyframe_0001_000003.png keyframe_0002_000004.png)
+  if(NOT EXISTS "${fixed_run}/keyframes/${image}")
+    message(FATAL_ERROR "Missing fixed interval PNG: ${image}")
+  endif()
+endforeach()
+
 file(REMOVE_RECURSE "${TEST_ROOT}")
