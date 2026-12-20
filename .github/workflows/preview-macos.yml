@@ -1,0 +1,68 @@
+name: Package macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Require Developer ID signing and notarization
+        type: boolean
+        default: true
+      release_tag:
+        description: Optional new preview tag to publish after verification (e.g. v0.3.0-rc.1)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate preview publication request
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SIGN: ${{ inputs.sign }}
+        run: |
+          test "$SIGN" = true
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+
+  macos-arm64:
+    needs: validate
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      sign: ${{ inputs.sign }}
+    secrets:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+      MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+      MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+      MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+
+  publish-preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && inputs.release_tag != ''
+    needs: macos-arm64
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      VERSION: ${{ needs.macos-arm64.outputs.version }}
+      DMG: ${{ needs.macos-arm64.outputs.dmg_name }}
+      ARTIFACT: ${{ needs.macos-arm64.outputs.artifact_name }}
+    steps:
+      - name: Publish verified macOS preview
+        run: |
+          [[ "$RELEASE_TAG" == "v$VERSION-rc."* ]]
+          gh run download "$GITHUB_RUN_ID" --name "$ARTIFACT" --dir release
+          cd release
+          sha256sum --check "$DMG.sha256"
+          gh release create "$RELEASE_TAG" "$DMG" "$DMG.sha256" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Frame Extractor $RELEASE_TAG — signed macOS preview" \
+            --notes "Apple Silicon, macOS 14 or newer. Developer ID signed and notarized by Apple, with a stapled notarization ticket. This preview contains only the macOS package."
