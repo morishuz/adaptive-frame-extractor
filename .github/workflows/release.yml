@@ -40,6 +40,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - name: Download macOS package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -69,19 +71,21 @@ jobs:
           sha256sum --check "$LINUX_DEB.sha256"
           test -f "$MACOS_DMG"
       - name: Publish GitHub release assets
-        working-directory: ${{ runner.temp }}/release-assets
+        # Read the annotated tag from the checkout, outside the asset directory.
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          MACOS_DMG: ${{ needs.macos.outputs.dmg_name }}
-          WINDOWS_ARCHIVE: ${{ needs.windows.outputs.archive_name }}
-          LINUX_ARCHIVE: ${{ needs.linux.outputs.archive_name }}
-          LINUX_DEB: ${{ needs.linux.outputs.deb_name }}
+          MACOS_DMG: ${{ runner.temp }}/release-assets/${{ needs.macos.outputs.dmg_name }}
+          WINDOWS_ARCHIVE: ${{ runner.temp }}/release-assets/${{ needs.windows.outputs.archive_name }}
+          LINUX_ARCHIVE: ${{ runner.temp }}/release-assets/${{ needs.linux.outputs.archive_name }}
+          LINUX_DEB: ${{ runner.temp }}/release-assets/${{ needs.linux.outputs.deb_name }}
         run: |
           release_flags=()
           if [[ "$GITHUB_REF_NAME" == *-rc.* ]]; then
             release_flags+=(--prerelease)
           fi
+          git tag -l "$GITHUB_REF_NAME" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" \
             "$MACOS_DMG" "$MACOS_DMG.sha256" \
             "$WINDOWS_ARCHIVE" "$WINDOWS_ARCHIVE.sha256" \
@@ -89,5 +93,5 @@ jobs:
             "$LINUX_DEB" "$LINUX_DEB.sha256" \
             --verify-tag \
             --title "Frame Extractor $GITHUB_REF_NAME" \
-            --notes-from-tag \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             "${release_flags[@]}"
