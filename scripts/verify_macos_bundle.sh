@@ -38,8 +38,10 @@ if [ "$structure_only" -eq 0 ]; then
   require_item "$bundle/Contents/Resources/licenses/ImGui-LICENSE.txt"
   require_item "$bundle/Contents/Resources/licenses/third-party/aom.txt"
   require_item "$bundle/Contents/Resources/licenses/third-party/ffmpeg.txt"
+  require_item "$bundle/Contents/Resources/licenses/third-party/lcms.txt"
   require_item "$bundle/Contents/Resources/licenses/third-party/opencv4.txt"
   require_item "$bundle/Contents/Resources/licenses/third-party/sdl3.txt"
+  require_item "$bundle/Contents/Resources/licenses/third-party/tiff.txt"
   require_item "$bundle/Contents/Resources/licenses/third-party/yaml-cpp.txt"
 fi
 

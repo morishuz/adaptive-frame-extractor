@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       release_tag:
-        description: Optional new preview tag to publish after verification (e.g. v0.3.0-rc.1)
+        description: Optional new preview tag to publish after verification (e.g. v0.4.0-rc.1)
         type: string
         default: ''
 

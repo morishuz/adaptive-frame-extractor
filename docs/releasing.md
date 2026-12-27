@@ -30,11 +30,14 @@ dynamically loaded display and decoration libraries are declared explicitly.
 
 Update CMakeLists.txt, vcpkg.json and CHANGELOG.md together. Use an annotated
 tag with the changelog entry as its message for the public release notes.
+Replace “Unreleased” with the publication date before tagging. Run the
+**Release** workflow manually on the candidate commit to test all three
+platforms without publishing.
 
-Pushing a version tag matching the CMake project version, such as `v0.3.0`,
+Pushing a version tag matching the CMake project version, such as `v0.4.0`,
 runs the release workflow and attaches the verified macOS, Windows, and Linux
 packages and checksums to a GitHub Release. A release-candidate tag such as
-`v0.3.0-rc.1` uses the same application version and creates a GitHub prerelease.
+`v0.4.0-rc.1` uses the same application version and creates a GitHub prerelease.
 A manual workflow run creates test artifacts without publishing a release.
 
 Use a release candidate for hands-on testing on clean machines. Once the
@@ -97,7 +100,9 @@ Test the packaged application on a clean machine without development libraries:
 - Choose and drag in videos; test the native input and output dialogs.
 - Load a second video and scrub repeatedly in both directions.
 - Test all presets, custom intervals, manual captures, and multi-region MP4.
-- Verify SDR tone mapping, HDR PNG tags, and 10-bit HDR video at 30 fps.
+- Verify 8-bit and 16-bit SDR stills, HDR PNG and TIFF tags, and 10-bit HDR video at 30 fps.
+- Compare automatic and software decoding on the same video. Check the decoder,
+  CUDA scaling count, frame choices and output colours.
 - Extract the whole video and multiple regions, including separate folders.
 - Confirm boundary frames, summaries, manifests, and duplicate protection.
 - Cancel a longer run and inspect the completed output.
@@ -110,6 +115,19 @@ bundled dependency licences described in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Windows installers,
 universal Linux packaging, and broad hardware/graphics validation remain
 separate release tasks.
+
+## Verify public downloads
+
+After publishing, check the [latest release](https://github.com/morishuz/adaptive-frame-extractor/releases/latest)
+while signed out. Confirm the version, notes and four packages. From a fresh
+directory, download all eight assets and verify their checksums on macOS or Linux.
+
+```sh
+gh release download v0.4.0 --repo morishuz/adaptive-frame-extractor
+shasum -a 256 -c *.sha256
+```
+
+Update the Homebrew cask using the verified DMG checksum as described below.
 
 ## Testing macOS signing without publishing
 
@@ -125,7 +143,7 @@ and final SHA-256 checksum, require ARM64 and macOS Sonoma, and install
 point it at temporary Actions artifacts or an unsigned older release.
 
 To publish a macOS-only preview, supply a new `release_tag` such as
-`v0.3.0-rc.1` in that manual run. Signing must be enabled. The workflow publishes
+`v0.4.0-rc.1` in that manual run. Signing must be enabled. The workflow publishes
 only after all package and notarization checks succeed, and checks that the tag
 matches the app version. It uses the workflow token to create the release/tag,
 so this does not trigger the separate three-platform tag workflow. Leave the

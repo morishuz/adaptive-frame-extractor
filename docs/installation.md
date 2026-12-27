@@ -1,7 +1,7 @@
 # Installation and first launch
 
 Download the package for your platform from
-[GitHub Releases](https://github.com/morishuz/adaptive-frame-extractor/releases).
+[GitHub Releases](https://github.com/morishuz/adaptive-frame-extractor/releases/latest).
 
 ## macOS (Apple Silicon)
 
@@ -15,7 +15,7 @@ Applications to the Trash, then run:
 brew install --cask morishuz/tap/frame-extractor
 ```
 
-Or open the [DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.3.0/Frame-Extractor-0.3.0-macOS-arm64.dmg),
+Or open the DMG from the latest release,
 drag **Frame Extractor.app** into **Applications**, and eject the DMG.
 Open **Frame Extractor** from Applications.
 
@@ -58,7 +58,7 @@ To uninstall, close the app and delete its extracted folder and shortcuts.
 Install the downloaded file with apt, replacing the filename if needed:
 
 ```sh
-sudo apt install ./frame-extractor_0.3.0_amd64.deb
+sudo apt install ./frame-extractor_0.4.0_amd64.deb
 ```
 
 Launch **Frame Extractor** from the applications menu and optionally pin it to

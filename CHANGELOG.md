@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 — Unreleased
+
+- Export lossless TIFFs and choose 8-bit or 16-bit SDR for PNG and TIFF. HLG and PQ footage can also be saved as 16-bit HDR stills.
+- Choose **Colour mode** in the desktop app or use `--bit-depth` for PNG and TIFF in the CLI. The desktop defaults to 8-bit SDR, while the CLI defaults to automatic bit depth.
+- Added automatic hardware decoding on Windows and Linux, software fallback and a **Software only** option. Compatible NVIDIA systems can resize frames on the GPU for motion analysis on Linux.
+- Fixed differences in motion analysis and colour conversion between hardware and software decoding for P010 and NV12 video.
+- Improved sidebar scaling on high-DPI displays and limited CPU worker pools in Linux containers.
+
+Thanks to [@anphonic](https://github.com/anphonic) for the sidebar fix, hardware decoding and GPU resizing work, TIFF and 16-bit export contributions, and regression tests for frame conversion.
+
 ## 0.3.0 — 2026-12-21
 
 - Fixed washed-out HDR previews and SDR exports with Hable tone mapping.

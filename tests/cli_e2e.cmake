@@ -100,4 +100,19 @@ foreach(image keyframe_0000_000000.png keyframe_0001_000003.png keyframe_0002_00
   endif()
 endforeach()
 
+# Exercise both libtiff and Little CMS from the packaged executable.
+set(hlg_video "${TEST_ROOT}/hlg.mkv")
+execute_process(
+  COMMAND "${FIXTURE_TOOL}" "${SOURCE_DIR}/fixtures/arib-std-b67.mkv.b64" "${hlg_video}"
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(
+  COMMAND "${CLI}" "${hlg_video}" --format tiff_hdr --bit-depth 16 --max-frames 1
+          --output-dir "${TEST_ROOT}/hdr"
+  OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY TIMEOUT 30)
+file(GLOB hdr_run LIST_DIRECTORIES true "${TEST_ROOT}/hdr/*")
+file(SIZE "${hdr_run}/keyframes/keyframe_0000_000000.tiff" tiff_size)
+if(tiff_size EQUAL 0)
+  message(FATAL_ERROR "Empty HDR TIFF export")
+endif()
+
 file(REMOVE_RECURSE "${TEST_ROOT}")

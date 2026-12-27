@@ -172,6 +172,11 @@ jobs:
           trap cleanup EXIT
           hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount_point"
           scripts/verify_macos_bundle.sh "$mount_point/Frame Extractor.app"
+          cmake "-DCLI=$mount_point/Frame Extractor.app/Contents/MacOS/frame-extractor" \
+            "-DCONFIG_FILE=$mount_point/Frame Extractor.app/Contents/Resources/configs/medium.yaml" \
+            "-DFIXTURE_TOOL=$PWD/build/package/frame_extractor_fixture_tool" \
+            "-DSOURCE_DIR=$PWD" "-DTEST_ROOT=$RUNNER_TEMP/frame-extractor-cli-smoke" \
+            -P tests/cli_e2e.cmake
           cmake "-DGUI=$mount_point/Frame Extractor.app/Contents/MacOS/Frame Extractor" \
             "-DFIXTURE_TOOL=$PWD/build/package/frame_extractor_fixture_tool" \
             "-DSOURCE_DIR=$PWD" "-DTEST_ROOT=$RUNNER_TEMP/frame-extractor-gui-smoke" \

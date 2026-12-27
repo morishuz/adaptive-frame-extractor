@@ -38,8 +38,10 @@ foreach(resource bin/fonts/InterVariable.ttf bin/icons/FrameExtractor.png
     share/frame-extractor/licenses/ImGui-LICENSE.txt
     share/frame-extractor/licenses/third-party/aom.txt
     share/frame-extractor/licenses/third-party/ffmpeg.txt
+    share/frame-extractor/licenses/third-party/lcms.txt
     share/frame-extractor/licenses/third-party/opencv4.txt
     share/frame-extractor/licenses/third-party/sdl3.txt
+    share/frame-extractor/licenses/third-party/tiff.txt
     share/frame-extractor/licenses/third-party/yaml-cpp.txt)
   if(NOT EXISTS "${_package}/${resource}")
     message(FATAL_ERROR "Missing packaged resource: ${resource}")

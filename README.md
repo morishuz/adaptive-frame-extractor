@@ -11,8 +11,9 @@ All processing runs locally.
 
 ## Download
 
-Choose the DMG for Apple Silicon, ZIP for Windows x64, or DEB or tar.gz
-for Ubuntu 24.04 x64 on [GitHub Releases](https://github.com/morishuz/adaptive-frame-extractor/releases).
+[Download the latest release](https://github.com/morishuz/adaptive-frame-extractor/releases/latest)
+for macOS 14+ on Apple Silicon (DMG), Windows x64 (ZIP) or Ubuntu 24.04 x64
+(DEB or tar.gz).
 
 [Installation](docs/installation.md) · [Changelog](CHANGELOG.md)
 
@@ -35,53 +36,34 @@ about 8.57 fps or 116.67 ms between frames. Estimates use the average source
 rate. Each region includes its first and last frame.
 
 **Extract** saves a single frame under `manual_frames/`. Repeating a capture
-reuses the file. With MP4 selected, manual captures use the corresponding PNG mode.
+reuses the file.
 
-### Video decoding
-
-**Automatic** tries hardware decoding for videos with at least as many pixels as
-1920×1080. Choose **Software only** if you encounter driver problems or want
-consistent decoding across machines. The app remembers this setting for previews,
-manual captures and extraction. It does not change the MP4 encoder.
-
-On Linux with NVIDIA hardware, adaptive extraction can also resize frames on
-the GPU for motion analysis. Check **CUDA scaled frames** in `summary.txt`.
-If GPU scaling is unavailable, CPU resizing takes over automatically.
-Set `FRAME_EXTRACTOR_DISABLE_GPU_SCALE=1` to keep NVDEC and skip GPU resizing.
-
-Hardware and software may select slightly different frames in adaptive mode.
-Check **Video decoder** in `summary.txt` to see what ran. Set
-`FRAME_EXTRACTOR_DISABLE_HWDEC=1` to force software in the CLI or GUI.
+**Video decoding** defaults to **Automatic**. For 1080p and larger videos it
+tries hardware acceleration and falls back to software when needed. Choose
+**Software only** to troubleshoot driver issues. The run summary shows which
+decoder ran. See [hardware decoding](docs/development.md#checking-hardware-decoding)
+for supported backends and CLI overrides.
 
 ## Output
 
-The app detects HDR by the HLG or PQ transfer function. It uses the original
-luma for motion analysis and shows an SDR preview even when exporting HDR.
-
-| Format | Output | Handling of HDR sources |
+| Format | SDR | HDR from HLG or PQ footage |
 | --- | --- | --- |
-| JPEG | 8-bit stills | Hable to BT.709 SDR |
-| PNG / TIFF | 8-bit or 16-bit RGB stills | Hable to BT.709 SDR |
-| PNG / TIFF with 16-bit HDR | 16-bit RGB stills | Original transfer and primaries |
-| MP4 | 8-bit video | Hable to BT.709 SDR |
-| MP4 with 10-bit HDR | 10-bit video | Original transfer and primaries, without tone mapping |
+| JPEG | 8-bit | — |
+| PNG or lossless TIFF | 8-bit, or 16-bit for higher-precision sources | 16-bit |
+| MP4 | 8-bit | 10-bit |
 
-Changing the format in the desktop app resets output to **8-bit SDR**.
-The app remembers your choice for each video. When only one output is available,
-the sidebar shows it directly. For high-precision sources, PNG and lossless LZW
-TIFF offer **16-bit SDR**. HLG and PQ sources also offer **16-bit HDR** for
-stills or **10-bit HDR** for MP4. Both SDR options tone map HDR footage.
-The **Extract** button follows the same choice, using 16-bit HDR PNG for HDR MP4.
+Changing the format resets the desktop selection to **8-bit SDR**. The app
+remembers your settings for each video. MP4 combines all regions into one
+silent 30 fps video. Manual captures use PNG when MP4 is selected.
 
-Only HLG and PQ sources offer HDR export. HDR display requires a viewer that
-understands the PNG cICP chunk or the TIFF ICC profile and its cICP tag.
-Some viewers display HDR TIFFs as SDR. Compatible iPhone Dolby Vision footage retains its HLG
-base layer without dynamic Dolby Vision metadata.
+For HDR footage, previews and SDR exports use Hable tone mapping to BT.709. HDR exports
+retain the original transfer and primaries. Use a viewer that supports PNG
+cICP or TIFF ICC profiles with cICP. Some viewers show HDR TIFFs as SDR.
+Compatible Dolby Vision recordings retain the HLG base layer without dynamic metadata.
 
 Each run saves `config.yaml`, `summary.txt`, `keyframes.csv` and a `keyframes/`
-folder. Images can be grouped by region. MP4 combines all regions into one
-silent 30 fps video. The CSV keeps source timestamps. Divide `keyframe_index`
-by 30 for playback time in seconds.
+folder. The CSV keeps source timestamps. For MP4 playback time in seconds,
+divide `keyframe_index` by 30.
 
 ## Command-line interface
 
@@ -94,14 +76,10 @@ for the desktop default with `png` or `tiff`.
 ```sh
 ./build/release/frame-extractor input.mov --output-dir output --format tiff --bit-depth auto
 ./build/release/frame-extractor input.mov --output-dir output --frame-interval 7 --format png_hdr
-./build/release/frame-extractor input.mov --output-dir output --config configs/profiles/ultra_high.yaml --format mp4
 ./build/release/frame-extractor --help
 ```
 
 ## Building from source
-
-Frame Extractor uses C++20, CMake, FFmpeg, OpenCV, SDL3, Dear ImGui, yaml-cpp,
-and Catch2.
 
 See the [development guide](docs/development.md) for complete build instructions
 for macOS, Windows, and Ubuntu Linux. Maintainer packaging and release details

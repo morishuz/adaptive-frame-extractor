@@ -9,7 +9,7 @@ endif()
 
 project(
   frame_extractor_desktop
-  VERSION 0.3.0
+  VERSION 0.4.0
   DESCRIPTION "Native frame extractor processing core and desktop application"
   LANGUAGES CXX
 )
@@ -49,6 +49,15 @@ if(FRAME_EXTRACTOR_PACKAGE_STANDALONE)
     set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
     find_program(FRAME_EXTRACTOR_PATCHELF patchelf REQUIRED)
   endif()
+elseif(APPLE)
+  # The development archive uses libraries on the build Mac. CMake omits
+  # link paths inside the project, including local dependency prefixes.
+  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+  foreach(prefix IN LISTS CMAKE_PREFIX_PATH)
+    if(IS_ABSOLUTE "${prefix}" AND IS_DIRECTORY "${prefix}/lib")
+      list(APPEND CMAKE_INSTALL_RPATH "${prefix}/lib")
+    endif()
+  endforeach()
 endif()
 
 find_package(yaml-cpp CONFIG REQUIRED)
@@ -311,6 +320,12 @@ if(APPLE AND FRAME_EXTRACTOR_BUILD_GUI)
       @ONLY
     )
     install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/FixupBundle.cmake")
+  else()
+    # Seal the development bundle after CPack adds the CLI and updates rpaths.
+    install(CODE "
+      execute_process(COMMAND codesign --force --deep --sign - --timestamp=none
+        \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${FRAME_EXTRACTOR_MACOS_BUNDLE_NAME}.app\"
+        COMMAND_ERROR_IS_FATAL ANY)")
   endif()
 else()
   install(TARGETS frame_extractor_cli

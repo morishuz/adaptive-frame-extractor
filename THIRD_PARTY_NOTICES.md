@@ -7,6 +7,8 @@ This repository's own source is MIT licensed. A distributed binary also contains
 | OpenCV | DIS optical flow, image processing, image encoding | Apache License 2.0 |
 | FFmpeg/libav | Demuxing, decoding, timestamp handling, HDR tone mapping, color conversion, MP4 encoding and muxing | LGPL 2.1+ by default; enabled components and build flags can make a particular build GPL |
 | libaom | Software AV1 video encoding through FFmpeg | BSD 2-Clause and Alliance for Open Media patent license |
+| libtiff | Lossless TIFF encoding | libtiff license |
+| Little CMS 2 | ICC colour profiles for HDR TIFFs | MIT License |
 | yaml-cpp | Configuration parsing and serialization | MIT License |
 | SDL3 | Desktop windows, rendering, input, and native file dialogs | zlib License |
 | Dear ImGui | Desktop controls and layout | MIT License |
