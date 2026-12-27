@@ -219,6 +219,7 @@ class ManualFrameExporter::Impl {
       const std::filesystem::path& output_directory,
       double target_seconds,
       ImageFormat image_format, ImageDepth depth) noexcept {
+    ManualFrameExportSnapshot result;
     try {
       const auto frame_directory = output_directory / "manual_frames"
           / sourceDirectoryName(input_video);
@@ -259,24 +260,24 @@ class ManualFrameExporter::Impl {
             selected->hdrColor());
       }
 
-      std::lock_guard lock{mutex_};
-      snapshot_ = ManualFrameExportSnapshot{
+      result = ManualFrameExportSnapshot{
           .phase = ManualFrameExportPhase::complete,
           .output_path = output_path,
           .decoded_frame_index = selected->decoded_frame_index,
           .timestamp_seconds = selected_timestamp,
           .already_exists = already_exists};
     } catch (const std::exception& error) {
-      std::lock_guard lock{mutex_};
-      snapshot_ = ManualFrameExportSnapshot{
+      result = ManualFrameExportSnapshot{
           .phase = ManualFrameExportPhase::failed,
           .error = error.what()};
     } catch (...) {
-      std::lock_guard lock{mutex_};
-      snapshot_ = ManualFrameExportSnapshot{
+      result = ManualFrameExportSnapshot{
           .phase = ManualFrameExportPhase::failed,
           .error = "Manual frame export failed"};
     }
+    // Publish the result only after decoder cleanup, when a new export can start.
+    std::lock_guard lock{mutex_};
+    snapshot_ = std::move(result);
     worker_done_.store(true, std::memory_order_release);
   }
 
