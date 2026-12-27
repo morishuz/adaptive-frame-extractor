@@ -297,6 +297,38 @@ TEST_CASE("automatic analysis preserves native planar high-bit-depth luma") {
   CHECK(cv::norm(analysis_frames[0], analysis_frames[2], cv::NORM_INF) <= 1.0);
 }
 
+TEST_CASE("swscale preserves padding for eager, deferred and grayscale conversions") {
+  // At this width some SIMD BGR24 writers store beyond the final pixel (issue #10).
+  const MaterializedFixture fixture{"unpadded_width_ffv1.mkv"};
+  fe::VideoDecoder eager{fixture.path()};
+  fe::VideoDecoder deferred{
+      fixture.path(), {.target_analysis_area_px = 72 * 34, .defer_full_bgr = true}};
+  const auto check_buffer = [](const cv::Mat& image, int type) {
+    REQUIRE(image.size() == cv::Size{72, 34});
+    REQUIRE(image.type() == type);
+    REQUIRE(image.isContinuous());
+    const auto* end = image.ptr(image.rows - 1) + image.step[0];
+    CHECK(image.datalimit - end >= 64);
+  };
+
+  for (int i = 0; i < 2; ++i) {
+    CAPTURE(i);
+    const auto frame = eager.read();
+    const auto lazy = deferred.read();
+    REQUIRE(frame);
+    REQUIRE(lazy);
+    check_buffer(frame->bgr, CV_8UC3);
+    CHECK(lazy->bgr.empty());
+    const auto& full = lazy->fullBgr();
+    check_buffer(full, CV_8UC3);
+    CHECK(cv::norm(frame->bgr, full, cv::NORM_INF) == 0.0);
+    REQUIRE(lazy->timings.analysis_conversion_method == fe::AnalysisConversionMethod::ffmpeg_fallback);
+    check_buffer(lazy->analysis_gray, CV_8UC1);
+  }
+  CHECK_FALSE(eager.read());
+  CHECK_FALSE(deferred.read());
+}
+
 TEST_CASE("decoder can defer color conversion without adaptive analysis") {
   const MaterializedFixture fixture{"cfr_hevc.mp4"};
   fe::VideoDecoder decoder{
