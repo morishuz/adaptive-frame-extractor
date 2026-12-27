@@ -107,9 +107,14 @@ RunResultAction drawRunResultPanel(const RunSnapshot& snapshot, ImVec2 button_si
   }
 
   RunResultAction action = RunResultAction::none;
+  const bool buttons_fit = ImGui::GetContentRegionAvail().x
+      >= 2.0F * button_size.x + ImGui::GetStyle().ItemSpacing.x;
   ImGui::BeginDisabled(snapshot.run_directory.empty());
   if (ImGui::Button("Open run folder", button_size)) {
     action = RunResultAction::open_run_folder;
+  }
+  if (buttons_fit) {
+    ImGui::SameLine();
   }
   ImGui::BeginDisabled(
       !snapshot.outcome || !snapshot.outcome->outputs_finalized);

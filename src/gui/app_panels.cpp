@@ -87,18 +87,16 @@ ControlSidebarResult drawControlSidebar(
       ImVec2{0.0F, height},
       ImGuiChildFlags_Borders);
   ImGui::SeparatorText("Input and output");
-  ImGui::TextUnformatted("Input video");
   ImGui::BeginDisabled(!view.controls_enabled);
-  if (ImGui::Button("Choose video...", button_size)) {
+  if (ImGui::Button("Input video...", button_size)) {
     setAction(ControlAction::choose_video);
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
   drawCompactPathLabel(view.input_video, "Not selected");
 
-  ImGui::TextUnformatted("Output folder");
   ImGui::BeginDisabled(!view.controls_enabled);
-  if (ImGui::Button("Choose folder...", button_size)) {
+  if (ImGui::Button("Output folder...", button_size)) {
     setAction(ControlAction::choose_output_directory);
   }
   ImGui::EndDisabled();
