@@ -460,6 +460,7 @@ std::string buildSummary(
       "Codec", video_info.codec_name.empty() ? "Unavailable" : video_info.codec_name);
   summary.field("Hardware decoding", yesNo(video_info.hardware_accelerated_decode));
   summary.field("Video decoder", video_info.decoder_name);
+  summary.field("CUDA scaled frames", formatInteger(video_info.cuda_scaled_frames));
   if (video_info.software_fallback) {
     summary.field("Decoder fallback", "Software used after hardware was unavailable");
   }

@@ -42,6 +42,11 @@ reuses the file. With MP4 selected, manual captures use the corresponding PNG mo
 consistent decoding across machines. The app remembers this setting for previews,
 manual captures and extraction. It does not change the MP4 encoder.
 
+On Linux with NVIDIA hardware, adaptive extraction can also resize frames on
+the GPU for motion analysis. Check **CUDA scaled frames** in `summary.txt`.
+If GPU scaling is unavailable, CPU resizing takes over automatically.
+Set `FRAME_EXTRACTOR_DISABLE_GPU_SCALE=1` to keep NVDEC and skip GPU resizing.
+
 Hardware and software may select slightly different frames in adaptive mode.
 Check **Video decoder** in `summary.txt` to see what ran. Set
 `FRAME_EXTRACTOR_DISABLE_HWDEC=1` to force software in the CLI or GUI.

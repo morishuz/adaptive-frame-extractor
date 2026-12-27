@@ -84,6 +84,7 @@ add_library(frame_extractor_core
   src/core/async_image_writer.cpp
   src/core/atomic_output_file.cpp
   src/core/config.cpp
+  src/core/cuda_analysis.cpp
   src/core/decoder.cpp
   src/core/extraction_run.cpp
   src/core/hdr.cpp

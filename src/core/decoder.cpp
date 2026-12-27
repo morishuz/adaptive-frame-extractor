@@ -2,6 +2,7 @@
 
 #include "frame_extractor/image_processing.hpp"
 #include "av_utils.hpp"
+#include "cuda_analysis.hpp"
 #include "hdr.hpp"
 #include "video_timing.hpp"
 
@@ -372,7 +373,7 @@ std::function<cv::Mat()> fullBgrRenderer(
   return [frame = std::move(frame), rotation_degrees] {
     return applyDisplayRotation(
         convertToBgrOnce(
-            *frame,
+            *detail::softwareFrame(frame),
             cv::Size{frame->width, frame->height},
             SWS_BILINEAR),
         rotation_degrees);
@@ -412,7 +413,7 @@ std::function<cv::Mat(int, int)> previewBgrRenderer(
     }
 
     return applyDisplayRotation(
-        convertToBgrOnce(*frame, destination_size, SWS_AREA),
+        convertToBgrOnce(*detail::softwareFrame(frame), destination_size, SWS_AREA),
         rotation_degrees);
   };
 }
@@ -595,6 +596,7 @@ class VideoDecoder::Impl {
     if (av_seek_frame(format_, stream_index_, target, AVSEEK_FLAG_BACKWARD) < 0) {
       return false;
     }
+    cuda_analysis_.reset();
     avcodec_flush_buffers(codec_);
     av_packet_unref(packet_);
     av_frame_unref(frame_);
@@ -657,6 +659,7 @@ class VideoDecoder::Impl {
     info_ = {};
     open();
     info_.software_fallback = true;
+    info_.cuda_scaled_frames = previous.cuda_scaled_frames;
     info_.hardware_accelerated_decode = previous.hardware_accelerated_decode;
     if (previous.hardware_accelerated_decode) {
       info_.decoder_name = previous.decoder_name + " then Software";
@@ -705,19 +708,6 @@ class VideoDecoder::Impl {
           return skipped;
         }
         AVFrame* decoded_frame = frame_;
-        double hardware_transfer_seconds = 0.0;
-        if (hardware_frame) {
-          av_frame_unref(software_frame_);
-          const auto transfer_started = Clock::now();
-          checkDecode(
-              av_hwframe_transfer_data(software_frame_, frame_, 0),
-              "Cannot transfer hardware-decoded video frame");
-          checkAv(
-              av_frame_copy_props(software_frame_, frame_),
-              "Cannot copy hardware-decoded frame metadata");
-          hardware_transfer_seconds = elapsedSeconds(transfer_started);
-          decoded_frame = software_frame_;
-        }
         // Some hardware decoders leave color tags only on the stream.
         if (decoded_frame->color_trc == AVCOL_TRC_UNSPECIFIED) {
           decoded_frame->color_trc = stream_->codecpar->color_trc;
@@ -735,6 +725,29 @@ class VideoDecoder::Impl {
             decoded_frame->color_trc, decoded_frame->color_primaries);
         if (info_.hdr_color && decoded_frame->colorspace == AVCOL_SPC_UNSPECIFIED) {
           decoded_frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        }
+        double hardware_transfer_seconds = 0.0;
+        if (hardware_frame) {
+          av_frame_unref(software_frame_);
+          const auto transfer_started = Clock::now();
+          if (frame_->format == AV_PIX_FMT_CUDA && analysis_frame_size_ && !cuda_disabled_) {
+            if (auto gray = cudaGray()) {
+              ++info_.cuda_scaled_frames;
+              return convertFrame(*frame_, packet_decode_seconds,
+                                  elapsedSeconds(transfer_started), std::move(*gray));
+            }
+            cuda_disabled_ = true;
+            cuda_analysis_.reset();
+            av_frame_unref(software_frame_);
+          }
+          checkDecode(
+              av_hwframe_transfer_data(software_frame_, frame_, 0),
+              "Cannot transfer hardware-decoded video frame");
+          checkAv(
+              av_frame_copy_props(software_frame_, frame_),
+              "Cannot copy hardware-decoded frame metadata");
+          hardware_transfer_seconds = elapsedSeconds(transfer_started);
+          decoded_frame = software_frame_;
         }
         return convertFrame(
             *decoded_frame, packet_decode_seconds, hardware_transfer_seconds);
@@ -847,23 +860,59 @@ class VideoDecoder::Impl {
 #endif
   }
 
+  cv::Size analysisTarget() const {
+    auto size = *analysis_frame_size_;
+    if (info_.rotation_degrees == 90 || info_.rotation_degrees == 270) {
+      std::swap(size.width, size.height);
+    }
+    return size;
+  }
+
+  std::optional<cv::Mat> cudaGray() {
+    const auto target = analysisTarget();
+    const bool verify = !cuda_analysis_ || !cuda_analysis_->matches(*frame_, target);
+    if (verify) {
+      cuda_analysis_ = std::make_unique<detail::CudaAnalysis>();
+      if (!cuda_analysis_->configure(*frame_, target, stream_->time_base)) {
+        return std::nullopt;
+      }
+    }
+    if (!cuda_analysis_->scale(*frame_, *software_frame_)) {
+      return std::nullopt;
+    }
+    software_frame_->color_range = frame_->color_range;
+    auto gray = convertNativeLumaWithOpenCv(*software_frame_, target);
+    // Check the first frame of each graph against the normal CPU path.
+    if (verify && gray) {
+      auto reference = detail::makeAvFrame();
+      if (av_hwframe_transfer_data(reference.get(), frame_, 0) < 0) {
+        return std::nullopt;
+      }
+      reference->color_range = frame_->color_range;
+      auto cpu = convertNativeLumaWithOpenCv(*reference, target);
+      if (!cpu || cv::norm(*cpu, *gray, cv::NORM_INF) != 0) {
+        return std::nullopt;
+      }
+    }
+    return gray;
+  }
+
   DecodedFrame convertFrame(
       const AVFrame& frame,
       double packet_decode_seconds,
-      double hardware_transfer_seconds) {
-    cv::Size destination_size{frame.width, frame.height};
-    if (analysis_frame_size_) {
-      destination_size = *analysis_frame_size_;
-      if (info_.rotation_degrees == 90 || info_.rotation_degrees == 270) {
-        std::swap(destination_size.width, destination_size.height);
-      }
-    }
+      double hardware_transfer_seconds,
+      cv::Mat scaled_gray = {}) {
+    const auto destination_size = analysis_frame_size_
+        ? analysisTarget() : cv::Size{frame.width, frame.height};
 
     const auto conversion_started = Clock::now();
     cv::Mat converted;
     AnalysisConversionMethod analysis_conversion_method =
         AnalysisConversionMethod::none;
-    if (!analysis_frame_size_ && !defer_full_bgr_) {
+    if (!scaled_gray.empty()) {
+      converted = std::move(scaled_gray);
+      analysis_conversion_method = AnalysisConversionMethod::opencv_native_luma;
+    } else if (!analysis_frame_size_ && !defer_full_bgr_) {
       converted = convertToBgr(frame, destination_size, SWS_BILINEAR, sws_);
     } else if (analysis_frame_size_) {
       const bool downsampling =
@@ -932,6 +981,7 @@ class VideoDecoder::Impl {
   }
 
   void cleanup() noexcept {
+    cuda_analysis_.reset();
     sws_freeContext(sws_);
     sws_ = nullptr;
     av_frame_free(&frame_);
@@ -954,6 +1004,8 @@ class VideoDecoder::Impl {
   AVPacket* packet_{nullptr};
   AVFrame* frame_{nullptr};
   AVFrame* software_frame_{nullptr};
+  std::unique_ptr<detail::CudaAnalysis> cuda_analysis_;
+  bool cuda_disabled_{environmentFlagSet("FRAME_EXTRACTOR_DISABLE_GPU_SCALE")};
   SwsContext* sws_{nullptr};
   AVStream* stream_{nullptr};
   int stream_index_{-1};
@@ -1009,7 +1061,8 @@ cv::Mat DecodedFrame::hdrBgr16() const {
     throw std::runtime_error("HDR export requires HLG or PQ input");
   }
   return applyDisplayRotation(
-      convertToBgrOnce(*hdr_frame, {hdr_frame->width, hdr_frame->height}, SWS_BILINEAR, true),
+      convertToBgrOnce(*detail::softwareFrame(hdr_frame),
+                        {hdr_frame->width, hdr_frame->height}, SWS_BILINEAR, true),
       rotation_degrees);
 }
 

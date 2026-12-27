@@ -40,6 +40,7 @@ struct VideoInfo {
   std::optional<double> start_time_seconds{};
   bool exact_frame_indices_after_seek{};
   bool hardware_accelerated_decode{};
+  std::size_t cuda_scaled_frames{};
   std::string decoder_name{"Software"};
   bool software_fallback{};
   std::optional<HdrColor> hdr_color{};

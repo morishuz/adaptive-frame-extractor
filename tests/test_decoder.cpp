@@ -1,6 +1,7 @@
 #include "frame_extractor/decoder.hpp"
 #include "frame_extractor/processor.hpp"
 #include "fixture_support.hpp"
+#include "cuda_analysis.hpp"
 #include "video_timing.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -20,6 +21,24 @@
 namespace fe = frame_extractor;
 using Catch::Approx;
 using frame_extractor::test::MaterializedFixture;
+
+TEST_CASE("CUDA analysis accepts only supported exact halving sequences") {
+  using fe::detail::cudaScaleStages;
+  const cv::Size target{960, 540};
+  CHECK(cudaScaleStages({1920, 1080}, target, AV_PIX_FMT_NV12) == 1);
+  CHECK(cudaScaleStages({3840, 2160}, target, AV_PIX_FMT_P010) == 2);
+  CHECK(cudaScaleStages({4320, 7680}, {540, 960}, AV_PIX_FMT_P010) == 3);
+  CHECK(cudaScaleStages({3840, 2160}, target, AV_PIX_FMT_NV12) == 0);
+  CHECK(cudaScaleStages({3840, 2160}, target, AV_PIX_FMT_YUV420P) == 0);
+  CHECK(cudaScaleStages({3841, 2160}, target, AV_PIX_FMT_P010) == 0);
+  CHECK(cudaScaleStages({1920, 1080}, {960, 539}, AV_PIX_FMT_P010) == 0);
+  CHECK(cudaScaleStages(target, target, AV_PIX_FMT_P010) == 0);
+  CHECK(cudaScaleStages(target, {}, AV_PIX_FMT_P010) == 0);
+  fe::detail::CudaAnalysis scaler;
+  AVFrame input{};
+  input.format = AV_PIX_FMT_CUDA;
+  CHECK_FALSE(scaler.configure(input, target, {1, 30}));
+}
 
 TEST_CASE("near-CFR metadata permits stable frame indices after seeking") {
   CHECK(fe::detail::hasStableSeekFrameIndices(

@@ -344,3 +344,31 @@ the last seek or the start of the file. It decodes already delivered frames
 again without exporting them and checks the last timestamp before resuming.
 Recovery can take time on long clips. Tests with the 1080p fixture also run
 on CPU-only hosts, where automatic mode can legitimately select software.
+
+### Checking CUDA downsampling on Linux
+
+The Linux package workflow builds FFmpeg's `scale_cuda` with Clang 18. To
+reproduce it locally, install `clang-18`, run
+`bash scripts/prepare_linux_ffmpeg.sh "$VCPKG_ROOT" "$PWD/build/ports"` once
+before installing dependencies, then add `--overlay-ports="$PWD/build/ports"`
+to vcpkg install and `-DVCPKG_OVERLAY_PORTS="$PWD/build/ports"` to CMake.
+Use a fresh overlay directory when changing the vcpkg baseline.
+
+The packaged app needs a compatible NVIDIA driver for GPU scaling. It does
+not invoke a CUDA compiler at runtime. In a container, expose the GPU and
+the NVIDIA compute and video driver capabilities. Use a 3840×2160 10-bit
+HEVC clip with default adaptive settings and fresh output directories.
+
+```sh
+frame-extractor clip.mov --output-dir gpu --max-frames 300
+FRAME_EXTRACTOR_DISABLE_GPU_SCALE=1 frame-extractor clip.mov --output-dir cpu-resize --max-frames 300
+grep -E 'Video decoder|CUDA scaled frames' gpu/*/summary.txt cpu-resize/*/summary.txt
+diff -u cpu-resize/*/keyframes.csv gpu/*/keyframes.csv
+```
+
+Both runs should report NVIDIA NVDEC. Only the first should report a positive
+CUDA frame count. Compare the selected frames and scores before comparing time.
+A zero count can mean the filter is unavailable, the scale ratio is unsupported,
+or the first GPU analysis image differed from the CPU reference. The fast path
+allows one exact halving for NV12 or up to three for P010. The original frame
+remains available for preview and export.

@@ -33,7 +33,7 @@ jobs:
       - name: Install Linux build and display dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+          sudo apt-get install -y build-essential clang-18 cmake ninja-build pkg-config \
             autoconf autoconf-archive automake libtool libltdl-dev bison gperf nasm python3-jinja2 \
             libdrm-dev libx11-dev libxft-dev libxext-dev libxrandr-dev libxcursor-dev \
             libxi-dev libxfixes-dev libxss-dev libxtst-dev \
@@ -52,9 +52,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/vcpkg-archives
           key: >-
-            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg_cache.outputs.toolchain_key }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*.cmake') }}
+            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg_cache.outputs.toolchain_key }}-${{ hashFiles('vcpkg.json', 'scripts/prepare_linux_ffmpeg.sh', 'cmake/triplets/*.cmake') }}
           restore-keys: |
             vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg_cache.outputs.toolchain_key }}-
+      - name: Enable CUDA filters in the pinned FFmpeg port
+        run: bash scripts/prepare_linux_ffmpeg.sh "$VCPKG_INSTALLATION_ROOT" "$RUNNER_TEMP/ports"
       - name: Install vcpkg dependencies
         env:
           VCPKG_BINARY_SOURCES: "clear;files,${{ runner.temp }}/vcpkg-archives,readwrite"
@@ -62,13 +64,24 @@ jobs:
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install
           --triplet x64-linux-release
           --overlay-triplets=cmake/triplets
+          --overlay-ports="$RUNNER_TEMP/ports"
+      - name: Verify FFmpeg includes scale_cuda without requiring a GPU
+        run: |
+          export LD_LIBRARY_PATH="$PWD/vcpkg_installed/x64-linux-release/lib"
+          python3 - <<'PYTHON'
+          import ctypes
+          filters = ctypes.CDLL("libavfilter.so")
+          filters.avfilter_get_by_name.restype = ctypes.c_void_p
+          if not filters.avfilter_get_by_name(b"scale_cuda"):
+              raise SystemExit("FFmpeg is missing scale_cuda")
+          PYTHON
       - name: Save vcpkg binary cache
         if: always() && steps.vcpkg_cache_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/vcpkg-archives
           key: >-
-            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg_cache.outputs.toolchain_key }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*.cmake') }}
+            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg_cache.outputs.toolchain_key }}-${{ hashFiles('vcpkg.json', 'scripts/prepare_linux_ffmpeg.sh', 'cmake/triplets/*.cmake') }}
       - name: Configure
         env:
           VCPKG_BINARY_SOURCES: "clear;files,${{ runner.temp }}/vcpkg-archives,readwrite"
@@ -77,6 +90,7 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-linux-release
+          -DVCPKG_OVERLAY_PORTS="$RUNNER_TEMP/ports"
           -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/triplets"
           -DFRAME_EXTRACTOR_BUILD_TESTS=ON
           -DFRAME_EXTRACTOR_GUI_SMOKE_TEST=ON
