@@ -2,6 +2,11 @@
 #include "frame_extractor/processor.hpp"
 #include "fixture_support.hpp"
 #include "cuda_analysis.hpp"
+#include "pixel_conversion.hpp"
+
+extern "C" {
+#include <libswscale/swscale.h>
+}
 #include "video_timing.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -21,6 +26,72 @@
 namespace fe = frame_extractor;
 using Catch::Approx;
 using frame_extractor::test::MaterializedFixture;
+
+TEST_CASE("P010 analysis matches planar ten-bit samples at native precision") {
+  cv::Mat values(96, 160, CV_16U);
+  cv::RNG rng(123);
+  rng.fill(values, cv::RNG::UNIFORM, 0, 1024);
+  cv::Mat packed;
+  values.convertTo(packed, CV_16U, 64);
+  const auto analysis = [](const cv::Mat& y, AVPixelFormat format, cv::Size target,
+                           AVColorRange range) {
+    AVFrame frame{};
+    frame.format = format;
+    frame.width = y.cols;
+    frame.height = y.rows;
+    frame.data[0] = y.data;
+    frame.linesize[0] = static_cast<int>(y.step);
+    frame.color_range = range;
+    return fe::detail::convertNativeLumaWithOpenCv(frame, target).value();
+  };
+  for (auto range : {AVCOL_RANGE_JPEG, AVCOL_RANGE_MPEG}) {
+    for (cv::Size size : {cv::Size{80, 48}, {40, 24}, {20, 12}, {63, 37}}) {
+      CAPTURE(size.width, size.height);
+      auto expected = analysis(values, AV_PIX_FMT_YUV420P10LE, size, range);
+      auto actual = analysis(packed, AV_PIX_FMT_P010, size, range);
+      CHECK(cv::norm(actual, expected, cv::NORM_INF) == 0);
+      if (size.width != 63) {
+        cv::Mat reduced;
+        cv::resize(packed, reduced, size, 0, 0, cv::INTER_AREA);
+        auto prescaled = analysis(reduced, AV_PIX_FMT_P010, size, range);
+        CHECK(cv::norm(prescaled, expected, cv::NORM_INF) == 0);
+      }
+    }
+  }
+}
+
+TEST_CASE("NV12 and planar YUV420 produce identical colour at export and preview sizes") {
+  cv::RNG rng(456);
+  cv::Mat y(51, 160, CV_8U), uv(26, 80, CV_8UC2), planes[2];
+  rng.fill(y, cv::RNG::UNIFORM, 0, 256);
+  rng.fill(uv, cv::RNG::UNIFORM, 0, 256);
+  cv::split(uv, planes);
+  AVFrame frame{};
+  frame.width = 95;
+  frame.height = 49;
+  frame.colorspace = AVCOL_SPC_BT709;
+  frame.data[0] = y.data;
+  frame.linesize[0] = 160;
+  for (auto range : {AVCOL_RANGE_JPEG, AVCOL_RANGE_MPEG}) {
+    frame.color_range = range;
+    for (int sign : {1, -1}) {
+      const int start = sign > 0 ? 0 : 24;
+      for (cv::Size size : {cv::Size{95, 49}, {48, 24}}) {
+        frame.format = AV_PIX_FMT_YUV420P;
+        frame.data[1] = planes[0].ptr(start);
+        frame.data[2] = planes[1].ptr(start);
+        frame.linesize[1] = frame.linesize[2] = sign * 80;
+        auto expected = fe::detail::convertToBgrOnce(frame, size, SWS_BILINEAR);
+        frame.format = AV_PIX_FMT_NV12;
+        frame.data[1] = uv.ptr(start);
+        frame.data[2] = nullptr;
+        frame.linesize[1] = sign * 160;
+        auto actual = fe::detail::convertToBgrOnce(frame, size, SWS_BILINEAR);
+        CHECK(cv::norm(actual, expected, cv::NORM_INF) == 0);
+      }
+    }
+  }
+}
 
 TEST_CASE("CUDA analysis accepts only supported exact halving sequences") {
   using fe::detail::cudaScaleStages;

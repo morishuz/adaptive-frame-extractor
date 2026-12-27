@@ -4,6 +4,7 @@
 #include "av_utils.hpp"
 #include "cuda_analysis.hpp"
 #include "hdr.hpp"
+#include "pixel_conversion.hpp"
 #include "video_timing.hpp"
 
 #include <opencv2/imgproc.hpp>
@@ -35,6 +36,8 @@ namespace frame_extractor {
 namespace {
 
 using detail::checkAv;
+using detail::convertNativeLumaWithOpenCv;
+using detail::convertToBgrOnce;
 using Clock = std::chrono::steady_clock;
 
 double elapsedSeconds(Clock::time_point start) {
@@ -165,7 +168,36 @@ cv::Mat convertToBgr(
   if (preserve_hdr && !hdr) {
     throw std::runtime_error("HDR export requires HLG or PQ input");
   }
-  const auto source_pixel_format = sourcePixelFormat(frame);
+  auto source_pixel_format = sourcePixelFormat(frame);
+  const uint8_t* planes[4]{frame.data[0], frame.data[1], frame.data[2], frame.data[3]};
+  int strides[4]{frame.linesize[0], frame.linesize[1], frame.linesize[2], frame.linesize[3]};
+  cv::Mat chroma[2];
+  if (source_pixel_format.format == AV_PIX_FMT_NV12) {
+    // swscale uses different chroma interpolation for NV12 and YUV420P.
+    // Keep Y in place and give both decoders the same planar conversion path.
+    const int width = (frame.width + 1) / 2;
+    const int height = (frame.height + 1) / 2;
+    const int stride = frame.linesize[1];
+    if (!frame.data[1] || std::abs(static_cast<std::int64_t>(stride)) < 2LL * width) {
+      throw std::runtime_error("Invalid NV12 chroma plane");
+    }
+    auto* first = frame.data[1];
+    if (stride < 0) {
+      first += static_cast<std::ptrdiff_t>(height - 1) * stride;
+    }
+    const cv::Mat uv(height, width, CV_8UC2, first,
+                     static_cast<std::size_t>(std::abs(static_cast<std::int64_t>(stride))));
+    for (auto& plane : chroma) {
+      // Leave room for swscale SIMD reads at the end of the last row.
+      plane = cv::Mat(height + 1, width + 64, CV_8U)(cv::Rect(0, 0, width, height));
+    }
+    cv::split(uv, chroma);
+    for (int i = 0; i < 2; ++i) {
+      planes[i + 1] = chroma[i].ptr(stride < 0 ? height - 1 : 0);
+      strides[i + 1] = static_cast<int>(chroma[i].step) * (stride < 0 ? -1 : 1);
+    }
+    source_pixel_format.format = AV_PIX_FMT_YUV420P;
+  }
   context = sws_getCachedContext(
       context,
       frame.width,
@@ -188,8 +220,8 @@ cv::Mat convertToBgr(
   std::array<int, 4> destination_linesize{static_cast<int>(bgr.step[0]), 0, 0, 0};
   const int converted_rows = sws_scale(
       context,
-      frame.data,
-      frame.linesize,
+      planes,
+      strides,
       0,
       frame.height,
       destination_data.data(),
@@ -239,7 +271,9 @@ cv::Mat convertToGray(
   return gray;
 }
 
-std::optional<cv::Mat> convertNativeLumaWithOpenCv(
+}  // namespace
+
+std::optional<cv::Mat> detail::convertNativeLumaWithOpenCv(
     const AVFrame& frame,
     cv::Size destination_size) {
   const auto format = static_cast<AVPixelFormat>(frame.format);
@@ -297,20 +331,45 @@ std::optional<cv::Mat> convertNativeLumaWithOpenCv(
       frame.data[luma.plane],
       static_cast<std::size_t>(frame.linesize[luma.plane])};
   cv::Mat resized;
-  cv::resize(source, resized, destination_size, 0.0, 0.0, cv::INTER_AREA);
+  // Planar 10-bit samples are right-aligned. P010 stores the same values
+  // multiplied by 64, so an area average retains extra fractional bits.
+  // Round once to native precision before mapping to 8-bit motion input.
+  const double unpack = 1.0 / (1 << luma.shift);
+  if (luma.depth == 10 && !luma.shift
+      && source.cols == 2LL * destination_size.width
+      && source.rows == 2LL * destination_size.height) {
+    // OpenCV's 2x SIMD kernel rounds half-way values differently from
+    // convertTo. Preserve the fractions until the common rounding step.
+    cv::Mat packed;
+    source.convertTo(packed, CV_16U, 64.0);
+    cv::resize(packed, resized, destination_size, 0.0, 0.0, cv::INTER_AREA);
+    resized.convertTo(resized, CV_16U, 1.0 / 64.0);
+  } else if (luma.shift && source.size() == destination_size) {
+    // CUDA has already resized the P010 image.
+    source.convertTo(resized, source_type, unpack);
+  } else if (luma.shift && cudaScaleStages(source.size(), destination_size, format) == 0) {
+    // Arbitrary area ratios can round twice, so unpack before resizing.
+    cv::Mat unpacked;
+    source.convertTo(unpacked, source_type, unpack);
+    cv::resize(unpacked, resized, destination_size, 0.0, 0.0, cv::INTER_AREA);
+  } else {
+    cv::resize(source, resized, destination_size, 0.0, 0.0, cv::INTER_AREA);
+    if (luma.shift) {
+      // Exact 2x/4x/8x averages fit in P010's six unused low bits.
+      resized.convertTo(resized, source_type, unpack);
+    }
+  }
 
   const bool full_range = sourcePixelFormat(frame).full_range;
-  const int storage_shift = luma.shift;
-  if (source_type == CV_8UC1 && full_range && storage_shift == 0) {
+  if (source_type == CV_8UC1 && full_range && luma.shift == 0) {
     return resized;
   }
   const int coding_shift = std::max(0, luma.depth - 8);
   const double minimum = full_range
       ? 0.0
-      : static_cast<double>((16 << coding_shift) << storage_shift);
+      : static_cast<double>(16 << coding_shift);
   const double maximum = static_cast<double>(
-      (full_range ? ((1 << luma.depth) - 1) : (235 << coding_shift))
-      << storage_shift);
+      full_range ? ((1 << luma.depth) - 1) : (235 << coding_shift));
   if (maximum <= minimum) {
     return std::nullopt;
   }
@@ -320,6 +379,8 @@ std::optional<cv::Mat> convertNativeLumaWithOpenCv(
   resized.convertTo(gray, CV_8UC1, scale, -minimum * scale);
   return gray;
 }
+
+namespace {
 
 cv::Mat applyDisplayRotation(cv::Mat image, int rotation_degrees) {
   if (rotation_degrees == 0) {
@@ -342,11 +403,13 @@ cv::Mat applyDisplayRotation(cv::Mat image, int rotation_degrees) {
   return oriented;
 }
 
-cv::Mat convertToBgrOnce(
+}  // namespace
+
+cv::Mat detail::convertToBgrOnce(
     const AVFrame& frame,
     cv::Size destination_size,
     int scaling_flags,
-    bool preserve_hdr = false) {
+    bool preserve_hdr) {
   SwsContext* context = nullptr;
   try {
     auto bgr = convertToBgr(
@@ -358,6 +421,8 @@ cv::Mat convertToBgrOnce(
     throw;
   }
 }
+
+namespace {
 
 std::shared_ptr<AVFrame> cloneFrame(const AVFrame& frame) {
   AVFrame* cloned = av_frame_clone(&frame);
