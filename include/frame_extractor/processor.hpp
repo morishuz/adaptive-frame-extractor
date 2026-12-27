@@ -27,6 +27,7 @@ struct ProcessOptions {
   std::vector<TimeRange> regions{};
   std::optional<std::size_t> fixed_frame_interval{};
   std::string selection_profile{"custom"};
+  bool software_only{};
 };
 
 struct SelectedFrame {

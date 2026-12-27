@@ -40,6 +40,8 @@ struct VideoInfo {
   std::optional<double> start_time_seconds{};
   bool exact_frame_indices_after_seek{};
   bool hardware_accelerated_decode{};
+  std::string decoder_name{"Software"};
+  bool software_fallback{};
   std::optional<HdrColor> hdr_color{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
@@ -91,6 +93,15 @@ class FrameSource {
   virtual ~FrameSource() = default;
   [[nodiscard]] virtual const VideoInfo& info() const = 0;
   [[nodiscard]] virtual std::optional<DecodedFrame> read() = 0;
+  // Advances past one frame that the caller will discard. Decoders can skip
+  // GPU-to-RAM transfer and pixel conversion; the default simply reads.
+  [[nodiscard]] virtual std::optional<FrameDecodeTimings> skip() {
+    auto frame = read();
+    if (!frame) {
+      return std::nullopt;
+    }
+    return frame->timings;
+  }
   virtual bool seekToSeconds(double seconds) {
     (void)seconds;
     return false;
@@ -100,6 +111,7 @@ class FrameSource {
 struct VideoDecoderOptions {
   std::optional<int> target_analysis_area_px{};
   bool defer_full_bgr{};
+  bool software_only{};
 };
 
 class VideoDecoder final : public FrameSource {
@@ -116,6 +128,7 @@ class VideoDecoder final : public FrameSource {
 
   [[nodiscard]] const VideoInfo& info() const override;
   [[nodiscard]] std::optional<DecodedFrame> read() override;
+  [[nodiscard]] std::optional<FrameDecodeTimings> skip() override;
   bool seekToSeconds(double seconds) override;
 
  private:

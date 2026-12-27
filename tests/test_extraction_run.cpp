@@ -116,6 +116,8 @@ class MetadataSource final : public fe::FrameSource {
       return std::nullopt;
     }
     info_.hardware_accelerated_decode = true;
+    info_.decoder_name = "NVIDIA NVDEC then Software";
+    info_.software_fallback = true;
     fe::DecodedFrame frame;
     frame.bgr = cv::Mat(24, 32, CV_8UC3, cv::Scalar{20, 80, 140});
     frame.pts = 0;
@@ -158,6 +160,8 @@ TEST_CASE("run reports retain decoder metadata discovered while processing") {
   REQUIRE(result.outputs_finalized);
   REQUIRE(result.output_paths);
   const auto summary = readText(result.output_paths->summary_path);
+  CHECK(summary.find("NVIDIA NVDEC then Software") != std::string::npos);
+  CHECK(summary.find("Decoder fallback:") != std::string::npos);
   const auto label = summary.find("Hardware decoding:");
   REQUIRE(label != std::string::npos);
   CHECK(summary.substr(label, summary.find('\n', label) - label).ends_with("Yes"));

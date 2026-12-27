@@ -200,7 +200,7 @@ desktop, and vcpkg build packages.
 sudo apt-get update
 sudo apt-get install -y build-essential cmake ninja-build git curl zip unzip \
   tar pkg-config autoconf automake libtool libltdl-dev bison gperf nasm \
-  python3-jinja2 libx11-dev libxft-dev libxext-dev libxrandr-dev \
+  python3-jinja2 libdrm-dev libx11-dev libxft-dev libxext-dev libxrandr-dev \
   libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
   libwayland-dev libxkbcommon-dev libegl1-mesa-dev libibus-1.0-dev \
   libdecor-0-dev libdecor-0-plugin-1-gtk \
@@ -323,3 +323,24 @@ appropriate `vcpkg install` command, and configure with the vcpkg toolchain file
 
 Run it inside a desktop session. Xvfb is suitable for automated tests, but not
 for interactive use.
+
+## Checking hardware decoding
+
+Automatic decoding tries VideoToolbox on macOS, D3D11VA then DXVA2 on Windows,
+and NVIDIA NVDEC then VAAPI on Linux. The minimum area is 1920 × 1080 pixels.
+Linux packages enable FFmpeg's nvcodec and vaapi features. The machine still
+needs a compatible driver and permission to use the GPU.
+
+Run the same 1080p or larger clip twice, using separate output directories.
+For the second run set `FRAME_EXTRACTOR_DISABLE_HWDEC=1` in the process
+environment. Clear it to restore the default. Check the actual decoder in
+`summary.txt`. The environment override takes precedence over the desktop
+preference. Verify fixed-interval indices and timestamps in `keyframes.csv`,
+then check HDR metadata for an HLG or PQ input. Adaptive scores can vary
+with the precision of the decoded pixel format.
+
+If a hardware decoder fails during a run, the app retries in software from
+the last seek or the start of the file. It decodes already delivered frames
+again without exporting them and checks the last timestamp before resuming.
+Recovery can take time on long clips. Tests with the 1080p fixture also run
+on CPU-only hosts, where automatic mode can legitimately select software.

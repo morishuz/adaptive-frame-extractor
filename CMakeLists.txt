@@ -362,7 +362,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FRAME_EXTRACTOR_PACKAGE_STANDALONE)
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
   # SDL loads these display libraries dynamically, so shlibdeps cannot see them.
   set(CPACK_DEBIAN_PACKAGE_DEPENDS
-    "libdecor-0-0, libdecor-0-plugin-1-gtk, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libegl1, libx11-6, libxext6, libxcursor1, libxi6, libxfixes3, libxrandr2, libxss1")
+    "libdrm2, libdecor-0-0, libdecor-0-plugin-1-gtk, libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libegl1, libx11-6, libxext6, libxcursor1, libxi6, libxfixes3, libxrandr2, libxss1")
 endif()
 include(CPack)
 

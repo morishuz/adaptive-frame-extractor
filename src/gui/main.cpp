@@ -25,6 +25,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -32,6 +33,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -223,8 +225,7 @@ int runApplication(int argc, char** argv) {
   }
 
   gui::ExtractionController controller;
-  gui::VideoScrubber scrubber;
-  gui::ManualFrameExporter manual_frame_exporter;
+
   gui::ProjectStore project_store;
   gui::AppPreferencesStore preferences_store;
   DialogMailbox video_dialog;
@@ -236,6 +237,14 @@ int runApplication(int argc, char** argv) {
   } catch (const std::exception& error) {
     dialog_error = error.what();
   }
+  // Both background workers open their own decoder, including after seeking.
+  std::atomic_bool software_only{preferences.software_only};
+  const auto openDecoder = [&software_only](const std::filesystem::path& path) {
+    return std::make_unique<fe::VideoDecoder>(
+        path, fe::VideoDecoderOptions{.defer_full_bgr = true, .software_only = software_only.load()});
+  };
+  gui::VideoScrubber scrubber{openDecoder};
+  gui::ManualFrameExporter manual_frame_exporter{openDecoder};
   const auto discardMissingDirectory = [](std::filesystem::path& path) {
     std::error_code error;
     if (!path.empty() && !std::filesystem::is_directory(path, error)) {
@@ -562,6 +571,7 @@ int runApplication(int argc, char** argv) {
             .dialog_error = dialog_error,
             .source_fps = source_fps,
             .hdr_input = scrubber_video_info && scrubber_video_info->hdr_color.has_value(),
+            .software_only = preferences.software_only,
             .snapshot = snapshot,
             .preview = preview},
         project,
@@ -573,6 +583,18 @@ int runApplication(int argc, char** argv) {
       markProjectDirty();
     }
     switch (sidebar_result.action) {
+      case gui::ControlAction::toggle_decoder:
+        preferences.software_only = !preferences.software_only;
+        software_only.store(preferences.software_only);
+        dialog_error.clear();
+        savePreferences();
+        invalidateCompletedRun();
+        if (!input_video.empty()) {
+          preview.clear();
+          scrubber_video_info.reset();
+          scrubber.open(gui::pathFromUtf8(input_video), displayed_playhead_seconds);
+        }
+        break;
       case gui::ControlAction::choose_video: {
         const std::string default_location = input_video.empty()
             ? gui::pathToUtf8(preferences.last_input_directory)
@@ -604,11 +626,13 @@ int runApplication(int argc, char** argv) {
         dialog_error.clear();
         extraction_progress_seconds.reset();
         saveProject();
+        auto process_options = gui::processOptionsForProject(project, input_video);
+        process_options.software_only = preferences.software_only;
         const bool started = controller.start(
             gui::pathFromUtf8(input_video),
             gui::pathFromUtf8(output_directory),
             gui_config,
-            gui::processOptionsForProject(project, input_video),
+            process_options,
             gui::outputOptionsForProject(project));
         if (started) {
           snapshot = gui::RunSnapshot{

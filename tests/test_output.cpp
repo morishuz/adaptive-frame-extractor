@@ -224,6 +224,7 @@ TEST_CASE("output writer creates unique complete schema-v5 runs") {
   CHECK(hasSummaryField(summary, "Backend", "libav"));
   CHECK(hasSummaryField(summary, "Codec", "h264"));
   CHECK(hasSummaryField(summary, "Hardware decoding", "No"));
+  CHECK(hasSummaryField(summary, "Video decoder", "Software"));
   CHECK(hasSummaryField(summary, "Native-luma frames", "2"));
   CHECK(hasSummaryField(summary, "FFmpeg fallback frames", "1"));
 

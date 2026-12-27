@@ -12,7 +12,9 @@
         "avcodec",
         "avfilter",
         "avformat",
-        "swscale"
+        "swscale",
+        { "name": "nvcodec", "platform": "linux" },
+        { "name": "vaapi", "platform": "linux" }
       ]
     },
     {

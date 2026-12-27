@@ -105,6 +105,18 @@ ControlSidebarResult drawControlSidebar(
   ImGui::SameLine();
   drawCompactPathLabel(view.output_directory, "Not selected");
 
+  ImGui::BeginDisabled(!view.controls_enabled);
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Video decoding");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(-1.0F);
+  int mode = view.software_only ? 1 : 0;
+  if (ImGui::Combo("##Video decoding", &mode, "Automatic\0Software only\0")) {
+    setAction(ControlAction::toggle_decoder);
+  }
+  ImGui::SetItemTooltip("Automatic uses hardware when available. Choose software for compatibility.");
+  ImGui::EndDisabled();
+
   ImGui::SeparatorText("Output options");
   ImGui::BeginDisabled(!view.controls_enabled);
   const auto formatLabel = [](ImageFormat format) {

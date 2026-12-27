@@ -28,7 +28,8 @@ AppPreferences AppPreferencesStore::load() const {
   const auto root = YAML::Load(input);
   return AppPreferences{
       pathFromUtf8(root["last_input_directory"].as<std::string>("")),
-      pathFromUtf8(root["output_directory"].as<std::string>(""))};
+      pathFromUtf8(root["output_directory"].as<std::string>("")),
+      root["software_only"].as<bool>(false)};
 }
 
 void AppPreferencesStore::save(const AppPreferences& preferences) const {
@@ -44,6 +45,7 @@ void AppPreferencesStore::save(const AppPreferences& preferences) const {
 
   YAML::Node root;
   root["version"] = 1;
+  root["software_only"] = preferences.software_only;
   root["last_input_directory"] = pathToUtf8(preferences.last_input_directory);
   root["output_directory"] = pathToUtf8(preferences.output_directory);
 

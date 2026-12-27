@@ -459,6 +459,10 @@ std::string buildSummary(
   summary.field(
       "Codec", video_info.codec_name.empty() ? "Unavailable" : video_info.codec_name);
   summary.field("Hardware decoding", yesNo(video_info.hardware_accelerated_decode));
+  summary.field("Video decoder", video_info.decoder_name);
+  if (video_info.software_fallback) {
+    summary.field("Decoder fallback", "Software used after hardware was unavailable");
+  }
   summary.field("Source frames read", formatInteger(timings.source_frames_read));
   summary.field(
       "Native-luma frames",

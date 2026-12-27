@@ -7,6 +7,7 @@ namespace frame_extractor::gui {
 struct AppPreferences {
   std::filesystem::path last_input_directory;
   std::filesystem::path output_directory;
+  bool software_only{};
 };
 
 class AppPreferencesStore {

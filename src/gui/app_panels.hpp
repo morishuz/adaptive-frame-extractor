@@ -20,6 +20,7 @@ struct SidebarControlWidths {
 
 enum class ControlAction {
   none,
+  toggle_decoder,
   choose_video,
   choose_output_directory,
   start_extraction,
@@ -36,6 +37,7 @@ struct ControlSidebarView {
   std::string_view dialog_error;
   std::optional<double> source_fps;
   bool hdr_input{};
+  bool software_only{};
   const RunSnapshot& snapshot;
   const PreviewState& preview;
 };

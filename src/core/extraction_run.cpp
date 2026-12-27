@@ -189,7 +189,8 @@ ExtractionRunResult runExtraction(
                 .target_analysis_area_px = adaptive
                     ? std::optional<int>{source_request.config.target_analysis_area_px}
                     : std::nullopt,
-                .defer_full_bgr = true});
+                .defer_full_bgr = true,
+                .software_only = source_request.process_options.software_only});
       },
       observer,
       cancellation,

@@ -35,6 +35,17 @@ rate. Each region includes its first and last frame.
 **Extract** saves a single frame under `manual_frames/`. Repeating a capture
 reuses the file. With MP4 selected, manual captures use the corresponding PNG mode.
 
+### Video decoding
+
+**Automatic** tries hardware decoding for videos with at least as many pixels as
+1920×1080. Choose **Software only** if you encounter driver problems or want
+consistent decoding across machines. The app remembers this setting for previews,
+manual captures and extraction. It does not change the MP4 encoder.
+
+Hardware and software may select slightly different frames in adaptive mode.
+Check **Video decoder** in `summary.txt` to see what ran. Set
+`FRAME_EXTRACTOR_DISABLE_HWDEC=1` to force software in the CLI or GUI.
+
 ## Output
 
 The app detects HDR by the HLG or PQ transfer function. It uses the original
