@@ -17,10 +17,19 @@ struct ProjectState {
   SelectionChoice selection{SelectionChoice::medium};
   int frame_interval{8};
   ImageFormat image_format{ImageFormat::jpg};
+  ImageDepth image_bit_depth{ImageDepth::eight};
   bool group_keyframes_by_region{};
   double playhead_seconds{};
   std::vector<TimeRange> regions;
 };
+
+// The desktop UI offers finished outputs. Only the CLI uses automatic depth.
+[[nodiscard]] OutputConfig defaultOutput(ImageFormat format);
+[[nodiscard]] OutputConfig manualOutput(const ProjectState& project);
+[[nodiscard]] const char* outputLabel(OutputConfig output);
+// First is the compatibility default. Last is the closest match to the source.
+[[nodiscard]] std::span<const OutputConfig> outputChoices(
+    ImageFormat format, int source_depth, bool hdr);
 
 struct ProjectLoadResult {
   ProjectState state;

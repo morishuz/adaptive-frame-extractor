@@ -449,7 +449,8 @@ ProcessingResult processFrames(
 
     emit(observer, analyzed);
     if (segment->current_trigger.triggered && selected_frame_sink != nullptr
-        && !isHdrFormat(config.output.image_format)) {
+        && !isHdrFormat(config.output.image_format)
+        && !config.output.use16Bit(source.info().source_bit_depth)) {
       const auto started = Clock::now();
       (void)segment->current_frame.fullBgr();
       result.timings.keyframe_sink_seconds += elapsedSeconds(started);

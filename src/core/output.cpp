@@ -77,16 +77,17 @@ RunOutputWriter::RunOutputWriter(
     const std::filesystem::path& base_output_dir,
     const Config& config,
     RunOutputOptions options)
-    : image_format_{config.output.image_format},
+    : output_{config.output},
       options_{options},
       paths_{createRunPaths(base_output_dir)} {
   try {
+    output_.validate();
     detail::writeConfigSnapshot(paths_, config);
-    if (isVideoFormat(image_format_)) {
+    if (isVideoFormat(output_.image_format)) {
       options_.group_keyframes_by_region = false;
       video_writer_ = std::make_unique<detail::VideoWriter>(paths_.keyframe_dir / "keyframes.mp4");
     } else {
-      image_writer_ = std::make_unique<detail::AsyncImageWriter>(image_format_);
+      image_writer_ = std::make_unique<detail::AsyncImageWriter>(output_.image_format);
     }
   } catch (...) {
     std::error_code error;
@@ -99,8 +100,9 @@ RunOutputWriter::~RunOutputWriter() = default;
 
 void RunOutputWriter::onDecodedFrameSelected(
     const SelectedFrame& selected, const DecodedFrame& frame) {
-  if (!isHdrFormat(image_format_)) {
-    onFrameSelected(selected, frame.fullBgr());
+  if (!isHdrFormat(output_.image_format)) {
+    onFrameSelected(selected, output_.use16Bit(frame.source_bit_depth)
+        ? frame.sdrBgr16() : frame.fullBgr());
     return;
   }
   if (selected.keyframe_index != enqueued_frames_) {
@@ -110,7 +112,7 @@ void RunOutputWriter::onDecodedFrameSelected(
     video_writer_->appendHdr(frame);
   } else {
     const auto path = paths_.run_dir / detail::keyframeRelativePath(
-        selected, image_format_, options_.group_keyframes_by_region);
+        selected, output_.image_format, options_.group_keyframes_by_region);
     image_writer_->enqueue(path, frame.hdrBgr16(), frame.hdrColor());
   }
   ++enqueued_frames_;
@@ -125,14 +127,14 @@ void RunOutputWriter::onFrameSelected(
   if (frame_bgr.empty()) {
     throw std::invalid_argument("selected keyframe image must not be empty");
   }
-  if (isHdrFormat(image_format_)) {
+  if (isHdrFormat(output_.image_format)) {
     throw std::invalid_argument("HDR export requires the original HLG or PQ frame");
   }
   if (video_writer_) {
     video_writer_->appendSdr(frame_bgr);
   } else {
     const auto image_path = paths_.run_dir / detail::keyframeRelativePath(
-        selected, image_format_, options_.group_keyframes_by_region);
+        selected, output_.image_format, options_.group_keyframes_by_region);
     image_writer_->enqueue(image_path, frame_bgr);
   }
   ++enqueued_frames_;
@@ -175,7 +177,7 @@ std::chrono::duration<double> RunOutputWriter::finalize(
       video_info,
       result,
       runtime,
-      image_format_,
+      output_,
       options_.group_keyframes_by_region,
       image_writer_ ? image_writer_->encodingSettings() : detail::ImageEncodingSettings{},
       failure_message);

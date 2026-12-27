@@ -44,6 +44,7 @@ struct VideoInfo {
   std::string decoder_name{"Software"};
   bool software_fallback{};
   std::optional<HdrColor> hdr_color{};
+  int source_bit_depth{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
   [[nodiscard]] std::optional<double> estimatedDurationSeconds() const;
@@ -73,12 +74,14 @@ struct DecodedFrame {
   cv::Mat analysis_gray{};
   std::function<cv::Mat()> render_bgr{};
   std::function<cv::Mat(int, int)> render_preview_bgr{};
-  // HDR exports use the original decoded samples, independently of SDR previews.
-  std::shared_ptr<const AVFrame> hdr_frame{};
+  // Retain original samples for high precision exports independently of previews.
+  std::shared_ptr<const AVFrame> original_frame{};
   int rotation_degrees{};
+  int source_bit_depth{};
 
   [[nodiscard]] std::optional<HdrColor> hdrColor() const;
   [[nodiscard]] cv::Mat hdrBgr16() const;
+  [[nodiscard]] cv::Mat sdrBgr16() const;
 
   [[nodiscard]] std::optional<double> ptsSeconds() const;
   [[nodiscard]] const cv::Mat& fullBgr() const;

@@ -53,7 +53,8 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   gui::ProjectState saved;
   saved.selection = gui::SelectionChoice::fixed;
   saved.frame_interval = 10;
-  saved.image_format = fe::ImageFormat::png;
+  saved.image_format = fe::ImageFormat::tiff;
+  saved.image_bit_depth = fe::ImageDepth::eight;
   saved.group_keyframes_by_region = true;
   saved.playhead_seconds = 12.75;
   saved.regions = {{8.0, 10.0}, {2.0, 4.0}};
@@ -62,13 +63,15 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   const auto loaded = store.load(input_video);
   CHECK(loaded.selection == gui::SelectionChoice::fixed);
   CHECK(loaded.frame_interval == 10);
-  CHECK(loaded.image_format == fe::ImageFormat::png);
+  CHECK(loaded.image_format == fe::ImageFormat::tiff);
+  CHECK(loaded.image_bit_depth == fe::ImageDepth::eight);
   CHECK(loaded.group_keyframes_by_region);
   CHECK(loaded.playhead_seconds == Catch::Approx(12.75));
   REQUIRE(loaded.regions.size() == 2U);
   CHECK(loaded.regions[0] == fe::TimeRange{2.0, 4.0});
   CHECK(loaded.regions[1] == fe::TimeRange{8.0, 10.0});
 
+  saved.image_bit_depth = fe::ImageDepth::automatic;
   for (const int interval : {1, 2, 7, 32, 175}) {
     saved.frame_interval = interval;
     saved.image_format = interval == 2 ? fe::ImageFormat::mp4_hdr : fe::ImageFormat::png_hdr;
@@ -121,6 +124,7 @@ TEST_CASE("GUI project state owns profile and region editing behavior") {
   CHECK(options.regions == state.regions);
   const auto config = gui::configForProject(state, fe::Config{});
   CHECK(config.output.image_format == fe::ImageFormat::png);
+  CHECK_FALSE(config.output.use16Bit(10));
   CHECK(gui::outputOptionsForProject(state).group_keyframes_by_region);
 
   state.regions.clear();
@@ -135,4 +139,49 @@ TEST_CASE("GUI project state owns profile and region editing behavior") {
   CHECK(gui::removeRegionAt(state, 3.0));
   CHECK_FALSE(gui::removeRegionAt(state, 3.0));
   CHECK(state.regions == std::vector<fe::TimeRange>{{8.0, 10.0}});
+}
+
+TEST_CASE("desktop output choices match the source and always start in 8-bit SDR") {
+  using enum fe::ImageFormat;
+  using enum fe::ImageDepth;
+  for (auto format : {jpg, png, tiff, mp4}) {
+    for (auto depth : {8, 10, 12}) {
+      for (bool hdr : {false, true}) {
+        CAPTURE(format, depth, hdr);
+        const auto choices = gui::outputChoices(format, depth, hdr);
+        REQUIRE_FALSE(choices.empty());
+        CHECK(choices.front() == gui::defaultOutput(format));
+        CHECK(std::string(gui::outputLabel(choices.front())) == "8-bit SDR");
+        CHECK_FALSE(choices.front().use16Bit(depth));
+        const bool lossless = format == png || format == tiff;
+        const bool precise = lossless && (depth > 8 || hdr);
+        const bool preserve = hdr && format != jpg;
+        REQUIRE(choices.size() == 1U + precise + preserve);
+        if (precise) CHECK(choices[1] == fe::OutputConfig{format, sixteen});
+        if (precise && !hdr) {
+          CHECK(choices.back() == fe::OutputConfig{format, sixteen});
+        }
+        if (preserve) {
+          CHECK(fe::isHdrFormat(choices.back().image_format));
+          CHECK(std::string(gui::outputLabel(choices.back()))
+                == (lossless ? "16-bit HDR" : "10-bit HDR"));
+        }
+        for (auto choice : choices) {
+          choice.validate();
+          gui::ProjectState state;
+          state.image_format = choice.image_format;
+          state.image_bit_depth = choice.image_bit_depth;
+          CHECK(gui::configForProject(state, {}).output == choice);
+          const auto still = gui::manualOutput(state);
+          still.validate();
+          if (format == mp4) {
+            CHECK(still.image_format == (fe::isHdrFormat(choice.image_format) ? png_hdr : png));
+            CHECK(still.use16Bit(depth) == fe::isHdrFormat(choice.image_format));
+          } else {
+            CHECK(still == choice);
+          }
+        }
+      }
+    }
+  }
 }

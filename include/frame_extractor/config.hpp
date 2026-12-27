@@ -9,14 +9,15 @@
 namespace frame_extractor {
 
 enum class DisPreset { ultrafast, fast, medium };
-enum class ImageFormat { jpg, png, png_hdr, mp4, mp4_hdr };
+enum class ImageFormat { jpg, png, png_hdr, tiff, tiff_hdr, mp4, mp4_hdr };
 
 [[nodiscard]] constexpr bool isVideoFormat(ImageFormat format) {
   return format == ImageFormat::mp4 || format == ImageFormat::mp4_hdr;
 }
 
 [[nodiscard]] constexpr bool isHdrFormat(ImageFormat format) {
-  return format == ImageFormat::png_hdr || format == ImageFormat::mp4_hdr;
+  return format == ImageFormat::png_hdr || format == ImageFormat::tiff_hdr
+      || format == ImageFormat::mp4_hdr;
 }
 
 [[nodiscard]] std::optional<ImageFormat> parseOutputFormat(std::string value);
@@ -65,9 +66,35 @@ struct VisualizationConfig {
   bool operator==(const VisualizationConfig&) const = default;
 };
 
+enum class ImageDepth { automatic, eight, sixteen };
+[[nodiscard]] ImageDepth parseImageDepth(std::string value);
+[[nodiscard]] std::string toString(ImageDepth depth);
+
+[[nodiscard]] constexpr bool isTiff(ImageFormat format) {
+  return format == ImageFormat::tiff || format == ImageFormat::tiff_hdr;
+}
+
+[[nodiscard]] constexpr ImageFormat withHdr(ImageFormat format, bool preserve) {
+  if (isVideoFormat(format)) return preserve ? ImageFormat::mp4_hdr : ImageFormat::mp4;
+  if (isTiff(format)) return preserve ? ImageFormat::tiff_hdr : ImageFormat::tiff;
+  if (format == ImageFormat::jpg) return format;
+  return preserve ? ImageFormat::png_hdr : ImageFormat::png;
+}
+
 struct OutputConfig {
   ImageFormat image_format{ImageFormat::jpg};
 
+  ImageDepth image_bit_depth{ImageDepth::automatic};
+
+  [[nodiscard]] constexpr bool use16Bit(int source_depth) const {
+    if (isVideoFormat(image_format) || image_format == ImageFormat::jpg) {
+      return false;
+    }
+    return isHdrFormat(image_format) || image_bit_depth == ImageDepth::sixteen
+        || (image_bit_depth == ImageDepth::automatic && source_depth > 8);
+  }
+
+  void validate() const;
   bool operator==(const OutputConfig&) const = default;
 };
 

@@ -60,7 +60,7 @@ class RunOutputWriter final : public SelectedFrameSink {
   [[nodiscard]] const RunPaths& paths() const noexcept { return paths_; }
 
  private:
-  ImageFormat image_format_;
+  OutputConfig output_;
   RunOutputOptions options_;
   RunPaths paths_;
   std::unique_ptr<detail::AsyncImageWriter> image_writer_;

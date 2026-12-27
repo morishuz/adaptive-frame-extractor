@@ -173,7 +173,7 @@ void VideoWriter::appendHdr(const DecodedFrame& frame) {
   if (!frame.hdrColor()) {
     throw std::invalid_argument("HDR MP4 requires HLG or PQ input");
   }
-  append(*softwareFrame(frame.hdr_frame), frame.rotation_degrees);
+  append(*softwareFrame(frame.original_frame), frame.rotation_degrees);
 }
 
 void VideoWriter::append(const AVFrame& source, int rotation) {

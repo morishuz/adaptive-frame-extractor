@@ -345,6 +345,15 @@ TEST_CASE("manual HDR and standard PNG captures coexist at the same timestamp") 
   const auto hdr = waitForTerminal(exporter);
   REQUIRE(hdr.phase == gui::ManualFrameExportPhase::complete);
   CHECK(sdr.output_path != hdr.output_path);
-  CHECK(cv::imread(sdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_8UC3);
+  CHECK(cv::imread(sdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png, fe::ImageDepth::eight));
+  const auto eight = waitForTerminal(exporter);
+  REQUIRE(eight.phase == gui::ManualFrameExportPhase::complete);
+  CHECK(eight.output_path != sdr.output_path);
+  CHECK(cv::imread(eight.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_8UC3);
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::tiff_hdr));
+  const auto tiff = waitForTerminal(exporter);
+  REQUIRE(tiff.phase == gui::ManualFrameExportPhase::complete);
+  CHECK(tiff.output_path.extension() == ".tiff");
   CHECK(cv::imread(hdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
 }

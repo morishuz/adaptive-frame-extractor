@@ -54,6 +54,40 @@ SelectionChoice parseSelection(const std::string& value) {
 
 }  // namespace
 
+OutputConfig defaultOutput(ImageFormat format) {
+  return outputChoices(format, 0, false).front();
+}
+
+OutputConfig manualOutput(const ProjectState& project) {
+  if (isVideoFormat(project.image_format)) {
+    return isHdrFormat(project.image_format)
+        ? OutputConfig{ImageFormat::png_hdr, ImageDepth::sixteen}
+        : defaultOutput(ImageFormat::png);
+  }
+  return {project.image_format, project.image_bit_depth};
+}
+
+const char* outputLabel(OutputConfig output) {
+  if (isHdrFormat(output.image_format)) {
+    return isVideoFormat(output.image_format) ? "10-bit HDR" : "16-bit HDR";
+  }
+  return output.image_bit_depth == ImageDepth::sixteen ? "16-bit SDR" : "8-bit SDR";
+}
+
+std::span<const OutputConfig> outputChoices(ImageFormat format, int source_depth, bool hdr) {
+  static constexpr OutputConfig jpeg[]{{ImageFormat::jpg, ImageDepth::eight}};
+  static constexpr OutputConfig video[]{{ImageFormat::mp4}, {ImageFormat::mp4_hdr}};
+  static constexpr OutputConfig png[]{
+      {ImageFormat::png, ImageDepth::eight}, {ImageFormat::png, ImageDepth::sixteen},
+      {ImageFormat::png_hdr, ImageDepth::sixteen}};
+  static constexpr OutputConfig tiff[]{
+      {ImageFormat::tiff, ImageDepth::eight}, {ImageFormat::tiff, ImageDepth::sixteen},
+      {ImageFormat::tiff_hdr, ImageDepth::sixteen}};
+  if (format == ImageFormat::jpg) return jpeg;
+  if (isVideoFormat(format)) return {video, hdr ? 2U : 1U};
+  return {isTiff(format) ? tiff : png, hdr ? 3U : source_depth > 8 ? 2U : 1U};
+}
+
 ProjectStore::ProjectStore(std::filesystem::path directory)
     : directory_{directory.empty()
               ? applicationDataDirectory() / "projects"
@@ -90,6 +124,11 @@ ProjectState ProjectStore::load(const std::filesystem::path& input_video) const 
   }
   state.image_format = parseOutputFormat(root["image_format"].as<std::string>("jpg"))
       .value_or(ImageFormat::jpg);
+  state.image_bit_depth = parseImageDepth(root["image_bit_depth"].as<std::string>("auto"));
+  OutputConfig{state.image_format, state.image_bit_depth}.validate();
+  if (!isVideoFormat(state.image_format) && state.image_bit_depth == ImageDepth::automatic) {
+    state.image_bit_depth = isHdrFormat(state.image_format) ? ImageDepth::sixteen : ImageDepth::eight;
+  }
   state.group_keyframes_by_region =
       root["group_keyframes_by_region"].as<bool>(false);
   state.playhead_seconds = root["playhead_seconds"].as<double>(0.0);
@@ -132,6 +171,7 @@ void ProjectStore::save(
   root["input_video"] = canonicalKey(input_video);
   root["selection"] = selectionChoiceName(state.selection);
   root["frame_interval"] = state.frame_interval;
+  root["image_bit_depth"] = toString(state.image_bit_depth);
   root["image_format"] = toString(state.image_format);
   root["group_keyframes_by_region"] = state.group_keyframes_by_region;
   root["playhead_seconds"] = state.playhead_seconds;
@@ -180,7 +220,7 @@ ProcessOptions processOptionsForProject(
 }
 
 Config configForProject(const ProjectState& state, Config profile_config) {
-  profile_config.output.image_format = state.image_format;
+  profile_config.output = {state.image_format, state.image_bit_depth};
   return profile_config;
 }
 

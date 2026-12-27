@@ -37,6 +37,7 @@ struct ControlSidebarView {
   std::string_view dialog_error;
   std::optional<double> source_fps;
   bool hdr_input{};
+  int source_bit_depth{};
   bool software_only{};
   const RunSnapshot& snapshot;
   const PreviewState& preview;

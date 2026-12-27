@@ -97,7 +97,7 @@ std::filesystem::path sourceDirectoryName(const std::filesystem::path& input_vid
 std::filesystem::path outputPath(
     const std::filesystem::path& directory,
     const DecodedFrame& frame,
-    ImageFormat image_format) {
+    ImageFormat image_format, bool high_depth) {
   std::ostringstream filename;
   // Seek-derived frame ordinals can collide on variable-rate video. Use the
   // source timestamp directly, without rounding it to a frame rate or seconds.
@@ -107,11 +107,9 @@ std::filesystem::path outputPath(
     filename << "frame_" << std::setfill('0') << std::setw(6)
              << std::max<std::int64_t>(0, frame.decoded_frame_index);
   }
-  if (image_format == ImageFormat::png_hdr) {
-    filename << "_hdr.png";
-  } else {
-    filename << '.' << toString(image_format);
-  }
+  if (isHdrFormat(image_format)) filename << "_hdr";
+  else if (high_depth) filename << "_16bit";
+  filename << '.' << toString(withHdr(image_format, false));
   return directory / filename.str();
 }
 
@@ -149,7 +147,7 @@ class ManualFrameExporter::Impl {
       std::filesystem::path input_video,
       std::filesystem::path output_directory,
       double timestamp_seconds,
-      ImageFormat image_format) {
+      ImageFormat image_format, ImageDepth depth) {
     reapFinished();
     if (worker_.joinable()) {
       return false;
@@ -177,12 +175,12 @@ class ManualFrameExporter::Impl {
            input_video = std::move(input_video),
            output_directory = std::move(output_directory),
            timestamp_seconds,
-           image_format] {
+           image_format, depth] {
             run(
                 input_video,
                 output_directory,
                 timestamp_seconds,
-                image_format);
+                image_format, depth);
           }};
     } catch (const std::exception& error) {
       std::lock_guard lock{mutex_};
@@ -220,7 +218,7 @@ class ManualFrameExporter::Impl {
       const std::filesystem::path& input_video,
       const std::filesystem::path& output_directory,
       double target_seconds,
-      ImageFormat image_format) noexcept {
+      ImageFormat image_format, ImageDepth depth) noexcept {
     try {
       const auto frame_directory = output_directory / "manual_frames"
           / sourceDirectoryName(input_video);
@@ -246,14 +244,18 @@ class ManualFrameExporter::Impl {
         throw std::runtime_error("No video frame exists at or after the selected time");
       }
 
+      const OutputConfig output{image_format, depth};
+      output.validate();
+      const bool high_depth = output.use16Bit(source->info().source_bit_depth);
       const auto output_path = outputPath(
-          frame_directory, *selected, image_format);
+          frame_directory, *selected, image_format, high_depth);
       const bool already_exists = existingRegularFile(output_path);
 
       if (!already_exists) {
         detail::ImageFileWriter{image_format}.writeAtomically(
             output_path,
-            image_format == ImageFormat::png_hdr ? selected->hdrBgr16() : selected->fullBgr(),
+            isHdrFormat(image_format) ? selected->hdrBgr16()
+                : high_depth ? selected->sdrBgr16() : selected->fullBgr(),
             selected->hdrColor());
       }
 
@@ -308,12 +310,12 @@ bool ManualFrameExporter::start(
     std::filesystem::path input_video,
     std::filesystem::path output_directory,
     double timestamp_seconds,
-    ImageFormat image_format) {
+    ImageFormat image_format, ImageDepth depth) {
   return impl_->start(
       std::move(input_video),
       std::move(output_directory),
       timestamp_seconds,
-      image_format);
+      image_format, depth);
 }
 
 void ManualFrameExporter::reset() { impl_->reset(); }

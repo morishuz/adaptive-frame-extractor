@@ -6,6 +6,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -118,37 +119,92 @@ ControlSidebarResult drawControlSidebar(
   ImGui::SeparatorText("Output options");
   ImGui::BeginDisabled(!view.controls_enabled);
   const auto formatLabel = [](ImageFormat format) {
-    switch (format) {
-      case ImageFormat::jpg: return "JPEG";
-      case ImageFormat::png: return "PNG (8-bit)";
-      case ImageFormat::png_hdr: return "PNG HDR (16-bit)";
-      case ImageFormat::mp4: return "MP4 (8-bit, 30 fps)";
-      case ImageFormat::mp4_hdr: return "MP4 HDR (10-bit, 30 fps)";
-    }
-    return "";
+    if (isVideoFormat(format)) return "MP4";
+    if (isTiff(format)) return "TIFF";
+    return format == ImageFormat::jpg ? "JPEG" : "PNG";
   };
+  const auto setOutput = [&](OutputConfig output) {
+    project.image_format = output.image_format;
+    project.image_bit_depth = output.image_bit_depth;
+    result.project_changed = true;
+  };
+  const auto base = withHdr(project.image_format, false);
+  constexpr char mode_label[] = "Colour mode";
+  const float field_x = ImGui::GetCursorPosX() + ImGui::CalcTextSize(mode_label).x
+      + ImGui::GetStyle().ItemSpacing.x;
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Format");
+  ImGui::SameLine(field_x);
   ImGui::SetNextItemWidth(-1.0F);
-  if (ImGui::BeginCombo("##Output format", formatLabel(project.image_format))) {
-    for (const auto format : {ImageFormat::jpg, ImageFormat::png, ImageFormat::png_hdr,
-                              ImageFormat::mp4, ImageFormat::mp4_hdr}) {
-      if (isHdrFormat(format) && !view.hdr_input) {
-        continue;
-      }
-      if (ImGui::Selectable(formatLabel(format), project.image_format == format)) {
-        project.image_format = format;
-        result.project_changed = true;
+  if (ImGui::BeginCombo("##Output format", formatLabel(base))) {
+    for (const auto format : {ImageFormat::jpg, ImageFormat::png,
+                              ImageFormat::tiff, ImageFormat::mp4}) {
+      if (ImGui::Selectable(formatLabel(format), base == format) && format != base) {
+        setOutput(defaultOutput(format));
       }
     }
     ImGui::EndCombo();
   }
-  ImGui::EndDisabled();
-  if (view.hdr_input) {
-    ImGui::TextDisabled("%s", isHdrFormat(project.image_format)
-        ? "Preserve HDR" : "HDR to SDR (Hable)");
+
+  const auto choices = outputChoices(project.image_format, view.source_bit_depth, view.hdr_input);
+  const OutputConfig selected{project.image_format, project.image_bit_depth};
+  const bool selectable = choices.size() > 1 && !isActive(view.snapshot.phase);
+  if (selectable) {
+    constexpr char help[] =
+        "Sets the bit depth and dynamic range of exported files.\n"
+        "8-bit SDR works with most software. Closest to source keeps\n"
+        "the most colour precision and dynamic range this format allows.";
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(mode_label);
+    ImGui::SetItemTooltip("%s", help);
+    ImGui::SameLine(field_x);
+    ImGui::SetNextItemWidth(-1.0F);
+    const auto closest = choices.back();
+    const std::string marked = std::string{outputLabel(closest)} + "  (Closest to source)";
+    // Allow the popup to grow beyond the field on narrow or scaled sidebars.
+    const float menu_width = ImGui::CalcTextSize(marked.c_str()).x
+        + 2.0F * ImGui::GetStyle().WindowPadding.x;
+    ImGui::SetNextWindowSizeConstraints(
+        ImVec2{menu_width, 0.0F}, ImVec2{FLT_MAX, FLT_MAX});
+    if (ImGui::BeginCombo("##Colour mode", outputLabel(selected))) {
+      for (const auto& choice : choices) {
+        const bool highlighted = choice == closest;
+        if (highlighted) {
+          ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.54F, 0.95F, 0.79F, 1.0F});
+        }
+        const auto* label = highlighted ? marked.c_str() : outputLabel(choice);
+        if (ImGui::Selectable(label, selected == choice) && selected != choice) {
+          setOutput(choice);
+        }
+        if (highlighted) ImGui::PopStyleColor();
+        if (selected == choice) ImGui::SetItemDefaultFocus();
+      }
+      ImGui::EndCombo();
+    } else {
+      ImGui::SetItemTooltip("%s", help);
+    }
   }
+  const bool hdr = isHdrFormat(project.image_format);
+  const char* conversion = hdr ? "HDR preserved"
+      : view.hdr_input ? "Tone mapped to SDR"
+      : view.source_bit_depth > 8 && project.image_bit_depth != ImageDepth::sixteen
+          ? "Reduced to 8-bit" : "Source precision retained";
+  if (!view.source_bit_depth && !view.hdr_input) {
+    ImGui::TextDisabled("%s", outputLabel(selected));
+  } else if (selectable) {
+    ImGui::TextDisabled("%s", conversion);
+  } else {
+    ImGui::TextDisabled("%s  /  %s", outputLabel(selected), conversion);
+  }
+  if (view.hdr_input) {
+    ImGui::SetItemTooltip("%s", hdr
+        ? "Keeps the original transfer and primaries. Use an HDR-aware viewer."
+        : "Hable tone mapping converts HDR to BT.709 SDR for standard displays.");
+  }
+  ImGui::EndDisabled();
   ImGui::Spacing();
   if (isVideoFormat(project.image_format)) {
-    ImGui::TextDisabled("One silent video across all regions");
+    ImGui::TextDisabled("One silent video, 30 fps");
   } else {
     ImGui::BeginDisabled(!view.controls_enabled || project.regions.empty());
     if (ImGui::Checkbox("Separate region folders", &project.group_keyframes_by_region)) {

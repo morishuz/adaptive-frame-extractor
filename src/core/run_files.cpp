@@ -240,7 +240,7 @@ std::string imageFilename(const SelectedFrame& selected, ImageFormat format) {
   std::ostringstream name;
   name << "keyframe_" << std::setfill('0') << std::setw(4) << selected.keyframe_index
        << '_' << std::setw(6) << selected.decoded_frame_index << '.'
-       << (format == ImageFormat::png_hdr ? "png" : toString(format));
+       << (format == ImageFormat::png_hdr ? "png" : isTiff(format) ? "tiff" : toString(format));
   return name.str();
 }
 
@@ -279,10 +279,11 @@ std::string buildSummary(
     const VideoInfo& video_info,
     const ProcessingResult& result,
     std::chrono::duration<double> runtime,
-    ImageFormat image_format,
+    OutputConfig output,
     bool group_keyframes_by_region,
     const ImageEncodingSettings& encoding_settings,
     std::string_view failure_message) {
+  const auto image_format = output.image_format;
   const double runtime_seconds = runtime.count();
   const auto& timings = result.timings;
   const auto normalized_regions = normalizeTimeRanges(process_options.regions);
@@ -357,6 +358,12 @@ std::string buildSummary(
         "Selection",
         "Adaptive (" + humanize(process_options.selection_profile) + " profile)");
   }
+  if (video_info.source_bit_depth > 0) {
+    summary.field("Source bit depth", std::to_string(video_info.source_bit_depth));
+  }
+  if (!isVideoFormat(image_format)) {
+    summary.field("Image bit depth", output.use16Bit(video_info.source_bit_depth) ? "16" : "8");
+  }
   if (video_info.hdr_color) {
     summary.field("Source transfer", video_info.hdr_color->transfer == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "PQ");
     summary.field("HDR conversion", isHdrFormat(image_format)
@@ -367,6 +374,9 @@ std::string buildSummary(
         ? "MP4, 10-bit HDR, 30 fps" : "MP4, 8-bit SDR, 30 fps");
     summary.field("Output duration", formatSeconds(
         static_cast<double>(result.selected_frames.size()) / 30.0));
+  } else if (isTiff(image_format)) {
+    summary.field("Image format", isHdrFormat(image_format)
+        ? "TIFF, 16-bit HDR, ICC profile, LZW compression" : "TIFF, LZW compression");
   } else if (image_format == ImageFormat::jpg) {
     summary.field(
         "Image format",
@@ -544,19 +554,19 @@ void writeRunReports(
     const VideoInfo& video_info,
     const ProcessingResult& result,
     std::chrono::duration<double> runtime,
-    ImageFormat image_format,
+    OutputConfig output,
     bool group_keyframes_by_region,
     const ImageEncodingSettings& encoding_settings,
     std::string_view failure_message) {
   const auto manifest = buildManifest(
-      result, image_format, group_keyframes_by_region);
+      result, output.image_format, group_keyframes_by_region);
   const auto summary = buildSummary(
       input_video,
       process_options,
       video_info,
       result,
       runtime,
-      image_format,
+      output,
       group_keyframes_by_region,
       encoding_settings,
       failure_message);

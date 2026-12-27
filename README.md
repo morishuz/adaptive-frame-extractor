@@ -22,7 +22,9 @@ for Ubuntu 24.04 x64 on [GitHub Releases](https://github.com/morishuz/adaptive-f
 2. Choose an output directory.
 3. Select an adaptive preset or fixed interval.
 4. Optionally mark one or more regions on the timeline.
-5. Choose JPEG, PNG, or MP4. HDR footage also offers PNG HDR and MP4 HDR.
+5. Choose JPEG, PNG, TIFF or MP4. The desktop app defaults to **8-bit SDR**.
+   Use **Colour mode** to change bit depth and dynamic range. **Closest to source**
+   marks the option that best preserves both in your chosen format.
 6. Click **Start extraction**.
 
 Higher adaptive presets select more frames as the camera moves. **Ultra High**
@@ -59,13 +61,21 @@ luma for motion analysis and shows an SDR preview even when exporting HDR.
 | Format | Output | Handling of HDR sources |
 | --- | --- | --- |
 | JPEG | 8-bit stills | Hable to BT.709 SDR |
-| PNG | 8-bit stills | Hable to BT.709 SDR |
-| PNG HDR | 16-bit RGB stills | Original transfer and primaries in the PNG cICP chunk |
+| PNG / TIFF | 8-bit or 16-bit RGB stills | Hable to BT.709 SDR |
+| PNG / TIFF with 16-bit HDR | 16-bit RGB stills | Original transfer and primaries |
 | MP4 | 8-bit video | Hable to BT.709 SDR |
-| MP4 HDR | 10-bit video | Original transfer and primaries, without tone mapping |
+| MP4 with 10-bit HDR | 10-bit video | Original transfer and primaries, without tone mapping |
 
-Only HLG and PQ sources offer HDR export. HDR PNG needs a viewer that reads
-cICP color metadata. Compatible iPhone Dolby Vision footage retains its HLG
+Changing the format in the desktop app resets output to **8-bit SDR**.
+The app remembers your choice for each video. When only one output is available,
+the sidebar shows it directly. For high-precision sources, PNG and lossless LZW
+TIFF offer **16-bit SDR**. HLG and PQ sources also offer **16-bit HDR** for
+stills or **10-bit HDR** for MP4. Both SDR options tone map HDR footage.
+The **Extract** button follows the same choice, using 16-bit HDR PNG for HDR MP4.
+
+Only HLG and PQ sources offer HDR export. HDR display requires a viewer that
+understands the PNG cICP chunk or the TIFF ICC profile and its cICP tag.
+Some viewers display HDR TIFFs as SDR. Compatible iPhone Dolby Vision footage retains its HLG
 base layer without dynamic Dolby Vision metadata.
 
 Each run saves `config.yaml`, `summary.txt`, `keyframes.csv` and a `keyframes/`
@@ -75,10 +85,14 @@ by 30 for playback time in seconds.
 
 ## Command-line interface
 
-Choose `jpg`, `png`, `png_hdr`, `mp4` or `mp4_hdr` with `--format` or
-`output.image_format` in YAML.
+Choose `jpg`, `png`, `png_hdr`, `tiff`, `tiff_hdr`, `mp4` or `mp4_hdr` with
+`--format` or `output.image_format` in YAML. For PNG and TIFF, set
+`--bit-depth` or `output.image_bit_depth` to `auto` (CLI default), `8` or `16`.
+The CLI's `auto` uses 16 bits for sources above 8 bits. Choose `--bit-depth 8`
+for the desktop default with `png` or `tiff`.
 
 ```sh
+./build/release/frame-extractor input.mov --output-dir output --format tiff --bit-depth auto
 ./build/release/frame-extractor input.mov --output-dir output --frame-interval 7 --format png_hdr
 ./build/release/frame-extractor input.mov --output-dir output --config configs/profiles/ultra_high.yaml --format mp4
 ./build/release/frame-extractor --help

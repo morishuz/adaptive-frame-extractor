@@ -458,12 +458,15 @@ int runApplication(int argc, char** argv) {
     auto scrubber_snapshot = scrubber.takeSnapshot();
     if (scrubber_snapshot.video_info) {
       scrubber_video_info = scrubber_snapshot.video_info;
-      if (!scrubber_snapshot.loading && !scrubber_video_info->hdr_color
-          && fe::isHdrFormat(project.image_format)) {
-        project.image_format = fe::isVideoFormat(project.image_format)
-            ? fe::ImageFormat::mp4 : fe::ImageFormat::png;
-        gui_config.output.image_format = project.image_format;
-        markProjectDirty();
+      if (!scrubber_snapshot.loading) {
+        const auto choices = gui::outputChoices(project.image_format,
+            scrubber_video_info->source_bit_depth, scrubber_video_info->hdr_color.has_value());
+        if (std::ranges::find(choices, gui_config.output) == choices.end()) {
+          gui_config.output = choices.front();
+          project.image_format = gui_config.output.image_format;
+          project.image_bit_depth = gui_config.output.image_bit_depth;
+          markProjectDirty();
+        }
       }
     }
     if (!scrubber_snapshot.error.empty()) {
@@ -572,6 +575,7 @@ int runApplication(int argc, char** argv) {
             .dialog_error = dialog_error,
             .source_fps = source_fps,
             .hdr_input = scrubber_video_info && scrubber_video_info->hdr_color.has_value(),
+            .source_bit_depth = scrubber_video_info ? scrubber_video_info->source_bit_depth : 0,
             .software_only = preferences.software_only,
             .snapshot = snapshot,
             .preview = preview},
@@ -703,9 +707,7 @@ int runApplication(int argc, char** argv) {
     }
     ImGui::PopItemFlag();
     ImGui::SameLine();
-    const auto still_format = fe::isVideoFormat(project.image_format)
-        ? (fe::isHdrFormat(project.image_format) ? fe::ImageFormat::png_hdr : fe::ImageFormat::png)
-        : project.image_format;
+    const auto still = gui::manualOutput(project);
     const bool can_export_frame = !manual_export_saving
         && !scrubber_snapshot.loading && preview.frame_index >= 0
         && !input_video.empty() && !output_directory.empty();
@@ -716,7 +718,7 @@ int runApplication(int argc, char** argv) {
               gui::pathFromUtf8(input_video),
               gui::pathFromUtf8(output_directory),
               preview.timestamp_seconds,
-              still_format)) {
+              still.image_format, still.image_bit_depth)) {
         manual_export_snapshot = gui::ManualFrameExportSnapshot{
             .phase = gui::ManualFrameExportPhase::saving};
         manual_export_notice_until = {};
@@ -738,11 +740,10 @@ int runApplication(int argc, char** argv) {
             "%s",
             gui::pathToUtf8(manual_export_snapshot.output_path).c_str());
       } else {
-        const std::string image_format = still_format == fe::ImageFormat::png_hdr
-            ? "16-bit HDR PNG" : fe::toString(still_format);
-        ImGui::SetTooltip(
-            "Save the current source-resolution frame as %s",
-            image_format.c_str());
+        const auto* format = fe::isTiff(still.image_format) ? "TIFF"
+            : still.image_format == fe::ImageFormat::jpg ? "JPEG" : "PNG";
+        ImGui::SetTooltip("Save the current frame at source resolution as %s (%s)",
+                          format, gui::outputLabel(still));
       }
     }
     ImGui::SameLine();

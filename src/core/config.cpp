@@ -158,7 +158,7 @@ ImageFormat parseImageFormat(const YAML::Node& parent, ImageFormat fallback) {
     return *format;
   }
   throw std::invalid_argument(
-      "output.image_format must be one of: jpg, jpeg, png, png_hdr, mp4, mp4_hdr");
+      "output.image_format must be one of: jpg, jpeg, png, png_hdr, tiff, tiff_hdr, mp4, mp4_hdr");
 }
 
 YAML::Node colorNode(const std::array<std::uint8_t, 3>& color) {
@@ -250,7 +250,7 @@ Config loadConfig(const std::filesystem::path& path) {
        "points_plot_color_rgb",
        "threshold_line_color_rgb",
        "trigger_line_color_rgb"});
-  validateKeys(output, "output", {"image_format"});
+  validateKeys(output, "output", {"image_format", "image_bit_depth"});
 
   config.target_analysis_area_px = integerAtLeast(
       root, "target_analysis_area_px", config.target_analysis_area_px, 1);
@@ -310,6 +310,10 @@ Config loadConfig(const std::filesystem::path& path) {
       visualization, "trigger_line_color_rgb", config.visualization.trigger_line_color_rgb);
 
   config.output.image_format = parseImageFormat(output, config.output.image_format);
+  if (output["image_bit_depth"]) {
+    config.output.image_bit_depth = parseImageDepth(output["image_bit_depth"].as<std::string>());
+  }
+  config.output.validate();
   return config;
 }
 
@@ -346,6 +350,7 @@ std::string dumpConfigYaml(const Config& config) {
       config.visualization.threshold_line_color_rgb);
   visualization["trigger_line_color_rgb"] = colorNode(config.visualization.trigger_line_color_rgb);
 
+  root["output"]["image_bit_depth"] = toString(config.output.image_bit_depth);
   root["output"]["image_format"] = toString(config.output.image_format);
 
   YAML::Emitter emitter;
@@ -368,13 +373,43 @@ std::string toString(DisPreset preset) {
   throw std::logic_error("Unknown DIS preset");
 }
 
+ImageDepth parseImageDepth(std::string value) {
+  if (lowercase(value) == "auto") return ImageDepth::automatic;
+  if (value == "8") return ImageDepth::eight;
+  if (value == "16") return ImageDepth::sixteen;
+  throw std::invalid_argument("image_bit_depth must be auto, 8 or 16");
+}
+
+std::string toString(ImageDepth depth) {
+  switch (depth) {
+    case ImageDepth::automatic: return "auto";
+    case ImageDepth::eight: return "8";
+    case ImageDepth::sixteen: return "16";
+  }
+  throw std::logic_error("Unknown image depth");
+}
+
+void OutputConfig::validate() const {
+  if (image_bit_depth == ImageDepth::automatic) return;
+  if (isVideoFormat(image_format)) {
+    throw std::invalid_argument("Image bit depth does not apply to MP4");
+  }
+  if (image_format == ImageFormat::jpg && image_bit_depth == ImageDepth::sixteen) {
+    throw std::invalid_argument("JPEG requires 8-bit output");
+  }
+  if (isHdrFormat(image_format) && image_bit_depth == ImageDepth::eight) {
+    throw std::invalid_argument("Preserving HDR requires 16-bit stills");
+  }
+}
+
 std::optional<ImageFormat> parseOutputFormat(std::string value) {
   value = lowercase(std::move(value));
+  if (value == "tif") return ImageFormat::tiff;
   if (value == "jpeg") {
     return ImageFormat::jpg;
   }
   for (const auto format : {ImageFormat::jpg, ImageFormat::png, ImageFormat::png_hdr,
-                            ImageFormat::mp4, ImageFormat::mp4_hdr}) {
+                            ImageFormat::tiff, ImageFormat::tiff_hdr, ImageFormat::mp4, ImageFormat::mp4_hdr}) {
     if (value == toString(format)) {
       return format;
     }
@@ -390,6 +425,10 @@ std::string toString(ImageFormat format) {
       return "png";
     case ImageFormat::png_hdr:
       return "png_hdr";
+    case ImageFormat::tiff:
+      return "tiff";
+    case ImageFormat::tiff_hdr:
+      return "tiff_hdr";
     case ImageFormat::mp4:
       return "mp4";
     case ImageFormat::mp4_hdr:

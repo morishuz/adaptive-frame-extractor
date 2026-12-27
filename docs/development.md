@@ -69,7 +69,7 @@ brew --version
 Install the project dependencies with Homebrew:
 
 ```sh
-brew install cmake catch2 ffmpeg opencv@4 sdl3 yaml-cpp
+brew install cmake catch2 ffmpeg opencv@4 sdl3 yaml-cpp libtiff little-cms2
 ```
 
 ### Configure and compile
@@ -148,7 +148,7 @@ From the Frame Extractor repository root:
 & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows
 ```
 
-The checked-in `vcpkg.json` selects Catch2, FFmpeg, OpenCV, SDL3, and yaml-cpp.
+The checked-in `vcpkg.json` selects Catch2, FFmpeg, OpenCV, SDL3, libtiff, Little CMS and yaml-cpp.
 The standard `x64-windows` triplet provides both Debug and Release libraries for
 local development.
 
@@ -229,7 +229,7 @@ From the Frame Extractor repository root:
 "$VCPKG_ROOT/vcpkg" install --triplet x64-linux
 ```
 
-The checked-in `vcpkg.json` selects Catch2, FFmpeg, OpenCV, SDL3, and yaml-cpp.
+The checked-in `vcpkg.json` selects Catch2, FFmpeg, OpenCV, SDL3, libtiff, Little CMS and yaml-cpp.
 The standard `x64-linux` triplet provides Debug libraries suitable for local
 development.
 

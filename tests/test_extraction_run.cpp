@@ -5,6 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <tiffio.h>
+#include <lcms2.h>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -264,5 +267,71 @@ TEST_CASE("HDR output modes reject SDR input before creating a run") {
     CHECK(run.status == fe::ExtractionRunStatus::failed);
     CHECK(run.error.find("HLG or PQ") != std::string::npos);
     CHECK_FALSE(std::filesystem::exists(output));
+  }
+}
+
+TEST_CASE("PNG and LZW TIFF keep identical RGB samples and HDR identifiers") {
+  for (const auto* name : {"planar_10bit_ffv1.mkv", "planar_12bit_ffv1.mkv",
+                           "cfr_h264.mp4", "arib-std-b67.mkv", "smpte2084.mkv"}) {
+    CAPTURE(name);
+    const MaterializedFixture fixture{name};
+    const bool hdr = std::string_view{name} == "arib-std-b67.mkv"
+        || std::string_view{name} == "smpte2084.mkv";
+    for (auto depth : {fe::ImageDepth::automatic, fe::ImageDepth::eight, fe::ImageDepth::sixteen}) {
+      const bool preserve = hdr && depth == fe::ImageDepth::automatic;
+      const bool sixteen = depth == fe::ImageDepth::sixteen
+          || (depth == fe::ImageDepth::automatic && std::string_view{name} != "cfr_h264.mp4");
+      cv::Mat png;
+      for (const auto base : {fe::ImageFormat::png, fe::ImageFormat::tiff}) {
+        fe::Config config;
+        config.output = {fe::withHdr(base, preserve), depth};
+        const auto out = uniqueOutputDirectory("lossless");
+        fe::ProcessOptions options;
+        options.max_frames = 1;
+        if (depth == fe::ImageDepth::eight) options.fixed_frame_interval = 2;
+        const auto run = fe::runExtraction({fixture.path(), out, config, options, {}});
+        INFO(run.error);
+        REQUIRE(run.outputs_finalized);
+        REQUIRE(run.output_paths);
+        const auto path = run.output_paths->keyframe_dir / ("keyframe_0000_000000." + fe::toString(base));
+        if (base == fe::ImageFormat::png) {
+          png = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+          REQUIRE(png.type() == (sixteen ? CV_16UC3 : CV_8UC3));
+        } else {
+          std::unique_ptr<TIFF, decltype(&TIFFClose)> file{TIFFOpen(path.string().c_str(), "r"), TIFFClose};
+          REQUIRE(file);
+          std::uint16_t bits{}, compression{};
+          REQUIRE(TIFFGetField(file.get(), TIFFTAG_BITSPERSAMPLE, &bits));
+          REQUIRE(TIFFGetField(file.get(), TIFFTAG_COMPRESSION, &compression));
+          REQUIRE(bits == (sixteen ? 16 : 8));
+          CHECK(compression == COMPRESSION_LZW);
+          std::uint32_t size{};
+          void* data{};
+          const bool tagged = TIFFGetField(file.get(), TIFFTAG_ICCPROFILE, &size, &data) != 0;
+          REQUIRE(tagged == preserve);
+          if (tagged) {
+            std::unique_ptr<void, decltype(&cmsCloseProfile)> profile{
+                cmsOpenProfileFromMem(data, size), cmsCloseProfile};
+            REQUIRE(profile);
+            const auto* signal = static_cast<const cmsVideoSignalType*>(
+                cmsReadTag(profile.get(), cmsSigcicpTag));
+            REQUIRE(signal);
+            CHECK(signal->ColourPrimaries == AVCOL_PRI_BT2020);
+            CHECK(signal->TransferCharacteristics == (std::string_view{name} == "arib-std-b67.mkv"
+                ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_SMPTE2084));
+            CHECK(signal->MatrixCoefficients == 0);
+            CHECK(signal->VideoFullRangeFlag == 1);
+          }
+          cv::Mat rgb(png.size(), png.type());
+          REQUIRE(TIFFScanlineSize(file.get()) == static_cast<tmsize_t>(rgb.step[0]));
+          for (int y = 0; y < rgb.rows; ++y) {
+            REQUIRE(TIFFReadScanline(file.get(), rgb.ptr(y), static_cast<std::uint32_t>(y)) == 1);
+          }
+          cv::cvtColor(rgb, rgb, cv::COLOR_RGB2BGR);
+          CHECK(cv::norm(rgb, png, cv::NORM_INF) == 0);
+        }
+        std::filesystem::remove_all(out);
+      }
+    }
   }
 }

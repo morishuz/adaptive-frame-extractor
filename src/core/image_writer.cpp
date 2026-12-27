@@ -1,6 +1,7 @@
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
+#include "tiff_writer.hpp"
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -42,6 +43,7 @@ bool extensionMatches(
   std::ranges::transform(extension, extension.begin(), [](unsigned char character) {
     return static_cast<char>(std::tolower(character));
   });
+  if (isTiff(format)) return extension == ".tiff" || extension == ".tif";
   return format == ImageFormat::jpg
       ? extension == ".jpg" || extension == ".jpeg"
       : extension == ".png";
@@ -63,8 +65,8 @@ void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
     const cv::Mat& frame_bgr,
     std::optional<HdrColor> hdr) const {
-  if (format_ == ImageFormat::png_hdr && (!hdr || frame_bgr.type() != CV_16UC3)) {
-    throw std::invalid_argument("HDR PNG requires a 16-bit frame with HDR color metadata");
+  if (isHdrFormat(format_) && (!hdr || frame_bgr.type() != CV_16UC3)) {
+    throw std::invalid_argument("HDR output requires a 16-bit frame with HDR color metadata");
   }
   if (isVideoFormat(format_) || path.empty() || !extensionMatches(path, format_)) {
     throw std::invalid_argument(
@@ -85,7 +87,15 @@ void ImageFileWriter::writeAtomically(
     }
   }
 
+  if (frame_bgr.type() != CV_8UC3 && (format_ == ImageFormat::jpg || frame_bgr.type() != CV_16UC3)) {
+    throw std::invalid_argument("Expected RGB pixels at a supported bit depth");
+  }
   AtomicOutputFile output_file{path};
+  if (isTiff(format_)) {
+    writeTiff(output_file.temporaryPath(), frame_bgr, isHdrFormat(format_) ? hdr : std::nullopt);
+    output_file.publish();
+    return;
+  }
   try {
     std::vector<unsigned char> encoded;
     if (!cv::imencode(path.extension().string(), frame_bgr, encoded, encoding_parameters_)) {

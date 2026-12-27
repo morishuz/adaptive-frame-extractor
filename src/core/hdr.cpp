@@ -12,6 +12,7 @@ extern "C" {
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace frame_extractor::detail {
@@ -64,6 +65,8 @@ std::vector<float> linearValues(AVColorTransferCharacteristic transfer) {
   return values;
 }
 
+}  // namespace
+
 const std::vector<float>& linearTable(HdrColor color) {
   if (color.transfer == AVCOL_TRC_ARIB_STD_B67) {
     static const auto hlg = linearValues(AVCOL_TRC_ARIB_STD_B67);
@@ -72,6 +75,8 @@ const std::vector<float>& linearTable(HdrColor color) {
   static const auto pq = linearValues(AVCOL_TRC_SMPTE2084);
   return pq;
 }
+
+namespace {
 
 void filterHable(AVFrame& frame) {
   const auto release = [](AVFilterGraph* graph) { avfilter_graph_free(&graph); };
@@ -110,7 +115,7 @@ float* plane(AVFrame& frame, int index, int y) {
 
 }  // namespace
 
-cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color) {
+cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth) {
   const auto& linear = linearTable(color);
   const cv::Matx33f to709 = rgbToXyz(AVCOL_PRI_BT709).inv()
       * rgbToXyz(static_cast<AVColorPrimaries>(color.primaries));
@@ -142,23 +147,27 @@ cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color) {
   filterHable(*frame);
 
   // BT.709 display encoding (inverse BT.1886 with an ideal black level).
-  const auto encode = [](float value) {
-    return cv::saturate_cast<std::uint8_t>(
-        255.0F * std::pow(std::clamp(value, 0.0F, 1.0F), 1.0F / 2.4F));
-  };
-  cv::Mat result(bgr16.size(), CV_8UC3);
-  cv::parallel_for_(cv::Range{0, frame->height}, [&](const cv::Range& rows) {
-    for (int y = rows.start; y < rows.end; ++y) {
-      auto* out = result.ptr<cv::Vec3b>(y);
-      const auto* g = plane(*frame, 0, y);
-      const auto* b = plane(*frame, 1, y);
-      const auto* r = plane(*frame, 2, y);
-      for (int x = 0; x < frame->width; ++x) {
-        out[x] = {encode(b[x]), encode(g[x]), encode(r[x])};
+  const auto encodeRows = [&]<typename Sample>() {
+    const auto encode = [](float value) {
+      return cv::saturate_cast<Sample>(
+          static_cast<float>(std::numeric_limits<Sample>::max())
+          * std::pow(std::clamp(value, 0.0F, 1.0F), 1.0F / 2.4F));
+    };
+    cv::Mat result(bgr16.size(), high_depth ? CV_16UC3 : CV_8UC3);
+    cv::parallel_for_(cv::Range{0, frame->height}, [&](const cv::Range& rows) {
+      for (int y = rows.start; y < rows.end; ++y) {
+        auto* out = result.ptr<cv::Vec<Sample, 3>>(y);
+        const auto* g = plane(*frame, 0, y);
+        const auto* b = plane(*frame, 1, y);
+        const auto* r = plane(*frame, 2, y);
+        for (int x = 0; x < frame->width; ++x) {
+          out[x] = {encode(b[x]), encode(g[x]), encode(r[x])};
+        }
       }
-    }
-  });
-  return result;
+    });
+    return result;
+  };
+  return high_depth ? encodeRows.operator()<std::uint16_t>() : encodeRows.operator()<std::uint8_t>();
 }
 
 }  // namespace frame_extractor::detail

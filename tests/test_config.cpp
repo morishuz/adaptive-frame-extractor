@@ -33,7 +33,8 @@ TEST_CASE("canonical medium config uses resolution-independent analysis settings
 TEST_CASE("config serialization round trips all settings") {
   const auto source = std::filesystem::path{FRAME_EXTRACTOR_SOURCE_DIR}
       / "configs/profiles/medium.yaml";
-  const auto expected = fe::loadConfig(source);
+  auto expected = fe::loadConfig(source);
+  expected.output = {fe::ImageFormat::tiff, fe::ImageDepth::sixteen};
   const auto temporary = std::filesystem::temp_directory_path() / "frame_extractor_config_roundtrip.yaml";
   {
     std::ofstream output{temporary};
@@ -88,4 +89,16 @@ TEST_CASE("config accepts compatible aliases and rejects invalid values") {
       fe::loadConfig(temporary),
       "unknown configuration key: trigger.main_threshold_analysis_pixels");
   std::filesystem::remove(temporary);
+}
+
+TEST_CASE("still bit depth is independent of SDR transfer and validated by format") {
+  CHECK(fe::parseOutputFormat("TIF") == fe::ImageFormat::tiff);
+  CHECK_THROWS(fe::parseImageDepth("10"));
+  fe::OutputConfig output{fe::ImageFormat::png};
+  CHECK_FALSE(output.use16Bit(8));
+  CHECK(output.use16Bit(10));
+  output = {fe::ImageFormat::jpg, fe::ImageDepth::sixteen};
+  CHECK_THROWS(output.validate());
+  output = {fe::ImageFormat::tiff_hdr, fe::ImageDepth::eight};
+  CHECK_THROWS(output.validate());
 }

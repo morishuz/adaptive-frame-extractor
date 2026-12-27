@@ -1,6 +1,7 @@
 #pragma once
 
 #include "frame_extractor/decoder.hpp"
+#include <vector>
 
 extern "C" {
 #include <libavutil/pixfmt.h>
@@ -12,6 +13,8 @@ namespace frame_extractor::detail {
     AVColorTransferCharacteristic transfer,
     AVColorPrimaries primaries);
 
-[[nodiscard]] cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color);
+[[nodiscard]] const std::vector<float>& linearTable(HdrColor color);
+
+[[nodiscard]] cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth);
 
 }  // namespace frame_extractor::detail

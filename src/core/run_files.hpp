@@ -23,7 +23,7 @@ void writeRunReports(
     const VideoInfo& video_info,
     const ProcessingResult& result,
     std::chrono::duration<double> runtime,
-    ImageFormat image_format,
+    OutputConfig output,
     bool group_keyframes_by_region,
     const ImageEncodingSettings& encoding_settings,
     std::string_view failure_message = {});

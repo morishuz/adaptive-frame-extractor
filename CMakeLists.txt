@@ -54,6 +54,9 @@ endif()
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(OpenCV 4 REQUIRED COMPONENTS core imgcodecs imgproc video)
 find_package(FFmpeg REQUIRED)
+find_package(TIFF REQUIRED)
+find_path(LCMS2_INCLUDE_DIR lcms2.h REQUIRED)
+find_library(LCMS2_LIBRARY NAMES lcms2 lcms2_static REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Git QUIET)
 
@@ -94,6 +97,7 @@ add_library(frame_extractor_core
   src/core/output.cpp
   src/core/processor.cpp
   src/core/run_files.cpp
+  src/core/tiff_writer.cpp
   src/core/tracking.cpp
   src/core/video_writer.cpp
 )
@@ -112,9 +116,11 @@ target_link_libraries(frame_extractor_core
     yaml-cpp::yaml-cpp
     ${OpenCV_LIBS}
     FFmpeg::FFmpeg
+    TIFF::TIFF
+    ${LCMS2_LIBRARY}
     Threads::Threads
 )
-target_include_directories(frame_extractor_core SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
+target_include_directories(frame_extractor_core SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS} ${LCMS2_INCLUDE_DIR})
 frame_extractor_set_warnings(frame_extractor_core)
 
 add_executable(frame_extractor_cli
