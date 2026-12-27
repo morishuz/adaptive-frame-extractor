@@ -62,7 +62,7 @@ std::string runResultHeading(const RunSnapshot& snapshot) {
   return heading + ": " + run_name;
 }
 
-RunResultAction drawRunResultPanel(const RunSnapshot& snapshot) {
+RunResultAction drawRunResultPanel(const RunSnapshot& snapshot, ImVec2 button_size) {
   ImGui::SeparatorText("Run results");
   const ImVec4 status_color = snapshot.phase == RunPhase::complete
       ? ImVec4{0.35F, 0.85F, 0.5F, 1.0F}
@@ -107,14 +107,13 @@ RunResultAction drawRunResultPanel(const RunSnapshot& snapshot) {
   }
 
   RunResultAction action = RunResultAction::none;
-  constexpr float sidebar_button_width = 130.0F;
   ImGui::BeginDisabled(snapshot.run_directory.empty());
-  if (ImGui::Button("Open run folder", ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button("Open run folder", button_size)) {
     action = RunResultAction::open_run_folder;
   }
   ImGui::BeginDisabled(
       !snapshot.outcome || !snapshot.outcome->outputs_finalized);
-  if (ImGui::Button("Open summary", ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button("Open summary", button_size)) {
     action = RunResultAction::open_summary;
   }
   ImGui::EndDisabled();

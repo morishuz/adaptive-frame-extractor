@@ -1,3 +1,4 @@
+#include "app_panels.hpp"
 #include "model.hpp"
 #include "preview_state.hpp"
 #include "widgets.hpp"
@@ -9,6 +10,15 @@
 
 namespace gui = frame_extractor::gui;
 using Catch::Approx;
+
+TEST_CASE("sidebar controls retain their proportions at fractional and double display scales") {
+  for (const float scale : {1.0F, 1.25F, 1.5F, 1.75F, 2.0F}) {
+    CAPTURE(scale);
+    const auto widths = gui::sidebarControlWidths(scale);
+    CHECK(widths.button / scale == Approx(130.0));
+    CHECK(widths.metric_label / scale == Approx(112.0));
+  }
+}
 
 TEST_CASE("fixed interval estimates use the source rate, independent of MP4 playback") {
   const auto timing = gui::estimateFixedInterval(60.0, 7);

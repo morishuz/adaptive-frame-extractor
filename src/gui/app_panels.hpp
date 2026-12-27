@@ -9,6 +9,15 @@
 
 namespace frame_extractor::gui {
 
+struct SidebarControlWidths {
+  float button;
+  float metric_label;
+};
+
+[[nodiscard]] constexpr SidebarControlWidths sidebarControlWidths(float display_scale) {
+  return {130.0F * display_scale, 112.0F * display_scale};
+}
+
 enum class ControlAction {
   none,
   choose_video,

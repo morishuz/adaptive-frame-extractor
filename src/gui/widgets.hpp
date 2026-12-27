@@ -22,7 +22,7 @@ enum class RunResultAction { none, open_run_folder, open_summary };
 
 [[nodiscard]] std::string runResultHeading(const RunSnapshot& snapshot);
 
-[[nodiscard]] RunResultAction drawRunResultPanel(const RunSnapshot& snapshot);
+[[nodiscard]] RunResultAction drawRunResultPanel(const RunSnapshot& snapshot, ImVec2 button_size);
 
 struct TimelineView {
   double duration_seconds{};

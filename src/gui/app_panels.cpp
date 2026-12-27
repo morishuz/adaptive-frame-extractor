@@ -13,7 +13,6 @@
 namespace frame_extractor::gui {
 namespace {
 
-constexpr float sidebar_button_width = 130.0F;
 constexpr float tracking_point_radius = 1.5F;
 
 void drawCompactPathLabel(std::string_view path, const char* empty_label) {
@@ -36,7 +35,8 @@ void drawCompactPathLabel(std::string_view path, const char* empty_label) {
 
 void drawTrackingDiagnostics(
     const PreviewState& preview,
-    std::size_t selected_keyframes) {
+    std::size_t selected_keyframes,
+    float metric_label_width) {
   const auto& style = ImGui::GetStyle();
   ImGui::PushStyleVar(
       ImGuiStyleVar_ItemSpacing, ImVec2{style.ItemSpacing.x, 2.0F});
@@ -46,7 +46,7 @@ void drawTrackingDiagnostics(
   constexpr ImGuiTableFlags table_flags = ImGuiTableFlags_BordersInnerV
       | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX;
   if (ImGui::BeginTable("Diagnostic values", 2, table_flags)) {
-    ImGui::TableSetupColumn("Metric", ImGuiTableColumnFlags_WidthFixed, 112.0F);
+    ImGui::TableSetupColumn("Metric", ImGuiTableColumnFlags_WidthFixed, metric_label_width);
     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
     const auto row = [](const char* label) {
       ImGui::TableNextRow();
@@ -74,6 +74,8 @@ ControlSidebarResult drawControlSidebar(
     ProjectState& project,
     float height) {
   ControlSidebarResult result;
+  const auto widths = sidebarControlWidths(ImGui::GetStyle().FontScaleDpi);
+  const ImVec2 button_size{widths.button, 0.0F};
   const auto setAction = [&](ControlAction action) {
     if (result.action == ControlAction::none) {
       result.action = action;
@@ -87,7 +89,7 @@ ControlSidebarResult drawControlSidebar(
   ImGui::SeparatorText("Input and output");
   ImGui::TextUnformatted("Input video");
   ImGui::BeginDisabled(!view.controls_enabled);
-  if (ImGui::Button("Choose video...", ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button("Choose video...", button_size)) {
     setAction(ControlAction::choose_video);
   }
   ImGui::EndDisabled();
@@ -96,7 +98,7 @@ ControlSidebarResult drawControlSidebar(
 
   ImGui::TextUnformatted("Output folder");
   ImGui::BeginDisabled(!view.controls_enabled);
-  if (ImGui::Button("Choose folder...", ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button("Choose folder...", button_size)) {
     setAction(ControlAction::choose_output_directory);
   }
   ImGui::EndDisabled();
@@ -195,14 +197,14 @@ ControlSidebarResult drawControlSidebar(
   const char* const start_label = isTerminal(view.snapshot.phase)
       ? "Run again"
       : "Start extraction";
-  if (ImGui::Button(start_label, ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button(start_label, button_size)) {
     setAction(ControlAction::start_extraction);
   }
   ImGui::EndDisabled();
   ImGui::BeginDisabled(
       !isActive(view.snapshot.phase)
       || view.snapshot.phase == RunPhase::cancelling);
-  if (ImGui::Button("Cancel (Esc)", ImVec2{sidebar_button_width, 0.0F})) {
+  if (ImGui::Button("Cancel (Esc)", button_size)) {
     setAction(ControlAction::cancel_extraction);
   }
   ImGui::EndDisabled();
@@ -231,7 +233,7 @@ ControlSidebarResult drawControlSidebar(
     ImGui::PopStyleColor();
   }
   if (isTerminal(view.snapshot.phase)) {
-    switch (drawRunResultPanel(view.snapshot)) {
+    switch (drawRunResultPanel(view.snapshot, button_size)) {
       case RunResultAction::open_run_folder:
         setAction(ControlAction::open_run_directory);
         break;
@@ -242,7 +244,7 @@ ControlSidebarResult drawControlSidebar(
         break;
     }
   } else {
-    drawTrackingDiagnostics(view.preview, view.snapshot.selected_keyframes);
+    drawTrackingDiagnostics(view.preview, view.snapshot.selected_keyframes, widths.metric_label);
   }
   ImGui::EndChild();
   return result;
