@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 — Unreleased
+## 0.4.0 — 2026-12-28
 
 - Export lossless TIFFs and choose 8-bit or 16-bit SDR for PNG and TIFF. HLG and PQ footage can also be saved as 16-bit HDR stills.
 - Choose **Colour mode** in the desktop app or use `--bit-depth` for PNG and TIFF in the CLI. The desktop defaults to 8-bit SDR, while the CLI defaults to automatic bit depth.
