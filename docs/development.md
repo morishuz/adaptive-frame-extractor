@@ -44,6 +44,11 @@ software AV1 encoding, including 10-bit output. A custom build should enable
 `--enable-libaom` for this fallback. No external FFmpeg executable or zscale
 filter is needed at runtime.
 
+Use **Little CMS 2.18 or newer** for TIFF support. Earlier versions can write
+an incorrectly sized `cicp` tag in the ICC profile of HDR TIFFs. The pinned
+vcpkg build meets this requirement. If you use pkg-config, check the installed
+version with `pkg-config --modversion lcms2`.
+
 The GUI and CLI share the same processing core. Keep interface and platform
 code outside `src/core`, and cover observable behaviour with tests.
 
