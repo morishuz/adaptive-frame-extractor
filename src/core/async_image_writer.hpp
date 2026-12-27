@@ -1,5 +1,6 @@
 #pragma once
 
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include <opencv2/core/mat.hpp>
@@ -16,7 +17,7 @@
 namespace frame_extractor::detail {
 
 struct AsyncImageWriterSettings {
-  std::size_t worker_count{2U};
+  std::size_t worker_count{static_cast<std::size_t>(limitedThreads(2))};
   // Soft limit: one oversized image is admitted when the writer is otherwise idle.
   std::size_t memory_budget_bytes{128U * 1024U * 1024U};
   std::size_t job_limit{6U};

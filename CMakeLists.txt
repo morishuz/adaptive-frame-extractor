@@ -84,6 +84,7 @@ add_library(frame_extractor_core
   src/core/async_image_writer.cpp
   src/core/atomic_output_file.cpp
   src/core/config.cpp
+  src/core/cpu_limits.cpp
   src/core/cuda_analysis.cpp
   src/core/decoder.cpp
   src/core/extraction_run.cpp
@@ -387,6 +388,7 @@ if(FRAME_EXTRACTOR_BUILD_TESTS)
 
   add_executable(frame_extractor_tests
     tests/test_config.cpp
+    tests/test_cpu_limits.cpp
     tests/test_decoder.cpp
     tests/test_extraction_run.cpp
     tests/test_image_processing.cpp

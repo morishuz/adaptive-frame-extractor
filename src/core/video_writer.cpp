@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "video_writer.hpp"
 
 #include "av_utils.hpp"
@@ -63,7 +64,7 @@ AVCodecContext* openEncoder(
   } else {
     // libaom is available in the portable packages, including on machines
     // without a usable hardware encoder. Limit lookahead memory for 4K frames.
-    context->thread_count = 6;
+    context->thread_count = limitedThreads(6);
     av_opt_set_int(context->priv_data, "cpu-used", 8, 0);
     av_opt_set_int(context->priv_data, "crf", 18, 0);
     av_opt_set_int(context->priv_data, "lag-in-frames", 0, 0);

@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "hdr.hpp"
 
 #include "av_utils.hpp"
@@ -78,7 +79,7 @@ void filterHable(AVFrame& frame) {
   if (!graph) {
     throw std::bad_alloc{};
   }
-  graph->nb_threads = 4;
+  graph->nb_threads = limitedThreads(4);
   const auto add = [&](const char* name, const char* args) {
     const auto* filter = avfilter_get_by_name(name);
     if (!filter) {

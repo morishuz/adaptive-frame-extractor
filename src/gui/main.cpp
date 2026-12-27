@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/config.hpp"
 
@@ -905,5 +906,6 @@ int runApplication(int argc, char** argv) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  fe::detail::configureCpuThreads();
   return runApplication(argc, argv);
 }

@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "run_files.hpp"
 
 #include "frame_extractor/build_info.hpp"
@@ -456,6 +457,9 @@ std::string buildSummary(
 
   summary.section("Decoder and Analysis");
   summary.field("Backend", "libav");
+  if (const int limit = cpuThreadLimit()) {
+    summary.field("CPU thread cap per pool", std::to_string(limit));
+  }
   summary.field(
       "Codec", video_info.codec_name.empty() ? "Unavailable" : video_info.codec_name);
   summary.field("Hardware decoding", yesNo(video_info.hardware_accelerated_decode));

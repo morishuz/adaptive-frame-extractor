@@ -372,3 +372,18 @@ A zero count can mean the filter is unavailable, the scale ratio is unsupported,
 or the first GPU analysis image differed from the CPU reference. The fast path
 allows one exact halving for NV12 or up to three for P010. The original frame
 remains available for preview and export.
+
+### Linux CPU limits
+
+The CLI and desktop app inspect CPU affinity and Linux cgroup CPU quotas at
+startup. A quota of 7.65 cores on a 96-CPU host caps each managed worker pool
+at seven threads. The minimum is one. Smaller pools retain their own limits,
+including two workers for asynchronous image writing. OpenCV, FFmpeg decoding,
+HDR filtering and software AV1 encoding each have separate workers. The total
+process thread count can exceed the cap, and simultaneous work can still cause
+CPU throttling.
+
+Look for `CPU thread cap per pool` in `summary.txt` when a restriction is
+detected. To check a container, compare `nr_throttled` in
+`/sys/fs/cgroup/cpu.stat` before and after the run. For an affinity-only test,
+use `taskset` to launch the CLI on a subset of the CPUs allowed by the host.

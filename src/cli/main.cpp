@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/config.hpp"
 #include "frame_extractor/diagnostics.hpp"
@@ -233,6 +234,7 @@ int main(int argc, char** argv) {
     }
 
     const auto options = parseArguments(argc, argv);
+    fe::detail::configureCpuThreads();
     auto config = options.config_path ? fe::loadConfig(*options.config_path) : fe::Config{};
     if (options.format) {
       config.output.image_format = *options.format;

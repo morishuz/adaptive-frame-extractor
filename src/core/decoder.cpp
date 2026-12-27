@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/decoder.hpp"
 
 #include "frame_extractor/image_processing.hpp"
@@ -577,8 +578,8 @@ class VideoDecoder::Impl {
           avcodec_parameters_to_context(codec_, stream_->codecpar),
           "Cannot copy video codec parameters");
       constexpr unsigned int maximum_decoder_threads = 16U;
-      codec_->thread_count = static_cast<int>(std::clamp(
-          std::thread::hardware_concurrency(), 1U, maximum_decoder_threads));
+      codec_->thread_count = detail::limitedThreads(static_cast<int>(std::clamp(
+          std::thread::hardware_concurrency(), 1U, maximum_decoder_threads)));
       codec_->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
       if (!options_.software_only) {
         configureHardwareDecode(codec);
