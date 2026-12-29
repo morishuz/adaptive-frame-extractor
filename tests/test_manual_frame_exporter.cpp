@@ -132,7 +132,7 @@ TEST_CASE("manual frame exporter seeks and saves the first frame at or after the
       output.path / "film?cut.mov",
       output.path,
       3.1,
-      fe::ImageFormat::png));
+      {fe::ImageFormat::png}));
   const auto snapshot = waitForTerminal(exporter);
   REQUIRE(snapshot.phase == gui::ManualFrameExportPhase::complete);
   REQUIRE(snapshot.decoded_frame_index);
@@ -165,7 +165,7 @@ TEST_CASE("manual frame exporter separates videos that share a filename") {
       output.path / "first" / "video.mov",
       output.path,
       3.0,
-      fe::ImageFormat::jpg));
+      {fe::ImageFormat::jpg}));
   const auto first = waitForTerminal(exporter);
   REQUIRE(first.phase == gui::ManualFrameExportPhase::complete);
   exporter.reset();
@@ -173,7 +173,7 @@ TEST_CASE("manual frame exporter separates videos that share a filename") {
       output.path / "second" / "video.mov",
       output.path,
       3.0,
-      fe::ImageFormat::jpg));
+      {fe::ImageFormat::jpg}));
   const auto second = waitForTerminal(exporter);
   REQUIRE(second.phase == gui::ManualFrameExportPhase::complete);
 
@@ -192,7 +192,7 @@ TEST_CASE("manual frame exporter neutralizes Windows device names") {
       }};
 
   REQUIRE(exporter.start(
-      "con.archive.mov", output.path, 3.0, fe::ImageFormat::jpg));
+      "con.archive.mov", output.path, 3.0, {fe::ImageFormat::jpg}));
   const auto snapshot = waitForTerminal(exporter);
   REQUIRE(snapshot.phase == gui::ManualFrameExportPhase::complete);
   CHECK(snapshot.output_path.parent_path().filename().string().starts_with(
@@ -210,7 +210,7 @@ TEST_CASE("manual frame exporter treats an existing capture as success without r
       }};
 
   REQUIRE(exporter.start(
-      "video.mov", output.path, 3.0, fe::ImageFormat::jpg));
+      "video.mov", output.path, 3.0, {fe::ImageFormat::jpg}));
   const auto first = waitForTerminal(exporter);
   REQUIRE(first.phase == gui::ManualFrameExportPhase::complete);
   REQUIRE_FALSE(first.already_exists);
@@ -221,7 +221,7 @@ TEST_CASE("manual frame exporter treats an existing capture as success without r
   }
   exporter.reset();
   REQUIRE(exporter.start(
-      "video.mov", output.path, 3.0, fe::ImageFormat::jpg));
+      "video.mov", output.path, 3.0, {fe::ImageFormat::jpg}));
   const auto second = waitForTerminal(exporter);
   REQUIRE(second.phase == gui::ManualFrameExportPhase::complete);
 
@@ -246,7 +246,7 @@ TEST_CASE("manual frame exporter rejects another export while busy") {
       }};
 
   REQUIRE(exporter.start(
-      "video.mov", output.path, 3.0, fe::ImageFormat::jpg));
+      "video.mov", output.path, 3.0, {fe::ImageFormat::jpg}));
   bool read_started = false;
   {
     std::unique_lock lock{state->mutex};
@@ -254,7 +254,7 @@ TEST_CASE("manual frame exporter rejects another export while busy") {
         lock, std::chrono::seconds{3}, [state] { return state->read_started; });
   }
   CHECK_FALSE(exporter.start(
-      "other.mov", output.path, 1.0, fe::ImageFormat::png));
+      "other.mov", output.path, 1.0, {fe::ImageFormat::png}));
   {
     std::lock_guard lock{state->mutex};
     state->release_read = true;
@@ -272,7 +272,7 @@ TEST_CASE("manual frame exporter reports source failures") {
       }};
 
   REQUIRE(exporter.start(
-      "video.mov", output.path, 1.0, fe::ImageFormat::jpg));
+      "video.mov", output.path, 1.0, {fe::ImageFormat::jpg}));
   const auto snapshot = waitForTerminal(exporter);
   CHECK(snapshot.phase == gui::ManualFrameExportPhase::failed);
   CHECK(snapshot.error.find("decoder unavailable") != std::string::npos);
@@ -288,10 +288,10 @@ TEST_CASE("manual exports distinguish frames with colliding seek ordinals") {
       [state](const std::filesystem::path&) {
         return std::make_unique<FakeSource>(state);
       }};
-  REQUIRE(exporter.start("vfr.mov", output.path, 0.0, fe::ImageFormat::png));
+  REQUIRE(exporter.start("vfr.mov", output.path, 0.0, {fe::ImageFormat::png}));
   const auto first = waitForTerminal(exporter);
   REQUIRE(first.phase == gui::ManualFrameExportPhase::complete);
-  REQUIRE(exporter.start("vfr.mov", output.path, 0.04, fe::ImageFormat::png));
+  REQUIRE(exporter.start("vfr.mov", output.path, 0.04, {fe::ImageFormat::png}));
   const auto second = waitForTerminal(exporter);
   REQUIRE(second.phase == gui::ManualFrameExportPhase::complete);
   REQUIRE(first.decoded_frame_index == second.decoded_frame_index);
@@ -304,7 +304,7 @@ TEST_CASE("manual exports distinguish frames with colliding seek ordinals") {
   REQUIRE_FALSE(first_image.empty());
   REQUIRE_FALSE(second_image.empty());
   CHECK(cv::norm(first_image, second_image, cv::NORM_INF) > 0.0);
-  REQUIRE(exporter.start("vfr.mov", output.path, 0.04, fe::ImageFormat::png));
+  REQUIRE(exporter.start("vfr.mov", output.path, 0.04, {fe::ImageFormat::png}));
   const auto repeated = waitForTerminal(exporter);
   CHECK(repeated.output_path == second.output_path);
   CHECK(repeated.already_exists);
@@ -323,7 +323,7 @@ TEST_CASE("manual export uses the original timestamp of a real VFR frame") {
   gui::ManualFrameExporter exporter;
   REQUIRE(exporter.start(
       fixture.path(), output.path,
-      fe::relativeTimestampSeconds(*last, decoder.info()), fe::ImageFormat::png));
+      fe::relativeTimestampSeconds(*last, decoder.info()), {fe::ImageFormat::png}));
   const auto saved = waitForTerminal(exporter);
   REQUIRE(saved.phase == gui::ManualFrameExportPhase::complete);
   const auto timestamp = std::to_string(*last->pts);
@@ -338,22 +338,59 @@ TEST_CASE("manual HDR and standard PNG captures coexist at the same timestamp") 
   const fe::test::MaterializedFixture fixture{"arib-std-b67.mkv"};
   TestDirectory output{"frame_extractor_manual_hdr"};
   gui::ManualFrameExporter exporter;
-  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png));
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, {fe::ImageFormat::png}));
   const auto sdr = waitForTerminal(exporter);
   REQUIRE(sdr.phase == gui::ManualFrameExportPhase::complete);
-  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png_hdr));
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, {fe::ImageFormat::png_hdr}));
   const auto hdr = waitForTerminal(exporter);
   REQUIRE(hdr.phase == gui::ManualFrameExportPhase::complete);
   CHECK(sdr.output_path != hdr.output_path);
   CHECK(cv::imread(sdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
-  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::png, fe::ImageDepth::eight));
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, {fe::ImageFormat::png, fe::ImageDepth::eight}));
   const auto eight = waitForTerminal(exporter);
   REQUIRE(eight.phase == gui::ManualFrameExportPhase::complete);
   CHECK(eight.output_path != sdr.output_path);
   CHECK(cv::imread(eight.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_8UC3);
-  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, fe::ImageFormat::tiff_hdr));
+  REQUIRE(exporter.start(fixture.path(), output.path, 0.0, {fe::ImageFormat::tiff_hdr}));
   const auto tiff = waitForTerminal(exporter);
   REQUIRE(tiff.phase == gui::ManualFrameExportPhase::complete);
   CHECK(tiff.output_path.extension() == ".tiff");
   CHECK(cv::imread(hdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
+}
+
+TEST_CASE("a corrected DJI sidecar updates a manual capture without replacing the plain one") {
+  const fe::test::MaterializedFixture fixture{"cfr_h264.mp4"};
+  TestDirectory output{"manual_metadata"};
+  std::filesystem::create_directories(output.path);
+  const auto video = output.path / "flight.mp4";
+  std::filesystem::copy_file(fixture.path(), video);
+  gui::ManualFrameExporter exporter;
+  const auto capture = [&] {
+    REQUIRE(exporter.start(video, output.path, 0, {fe::ImageFormat::jpg, fe::ImageDepth::eight, true}));
+    const auto saved = waitForTerminal(exporter);
+    REQUIRE(saved.phase == gui::ManualFrameExportPhase::complete);
+    return saved;
+  };
+  const auto missing = capture();
+  CHECK(missing.missing_gps);
+  const auto sidecar = output.path / "flight.srt";
+  const auto write = [&](int lat) {
+    std::ofstream{sidecar} << "1\n00:00:00,000 --> 00:00:00,083\n[latitude: "
+                           << lat << "] [longitude: 5.5]\n";
+  };
+  write(14);
+  const auto first = capture();
+  CHECK_FALSE(first.missing_gps);
+  REQUIRE(first.output_path != missing.output_path);
+  const auto read = [](const auto& path) {
+    std::ifstream f{path, std::ios::binary};
+    return std::string{std::istreambuf_iterator<char>{f}, std::istreambuf_iterator<char>{}};
+  };
+  const auto original = read(first.output_path);
+  REQUIRE(original.find("Exif") != std::string::npos);
+  write(27);
+  const auto corrected = capture();
+  CHECK_FALSE(corrected.already_exists);
+  CHECK(read(corrected.output_path) != original);
+  CHECK(read(missing.output_path).find("Exif") == std::string::npos);
 }

@@ -85,8 +85,15 @@ ExtractionRunResult detail::runExtractionWithSource(
       throw std::invalid_argument("HDR export requires an HLG or PQ video");
     }
     if (request.output_directory) {
+      MetadataTrack metadata;
+      const auto& output = request.config.output;
+      if (output.embed_metadata && !isVideoFormat(output.image_format)) {
+        metadata = MetadataTrack::load(request.input_video, decoder->info(), cancellation);
+      } else if (output.embed_metadata && observer) {
+        observer->onEvent(WarningEvent{"Camera metadata is only available for still images"});
+      }
       writer = std::make_unique<RunOutputWriter>(
-          *request.output_directory, request.config, request.output_options);
+          *request.output_directory, request.config, request.output_options, std::move(metadata));
       outcome.output_paths = writer->paths();
       if (output_started) {
         output_started(*outcome.output_paths);
@@ -131,6 +138,10 @@ ExtractionRunResult detail::runExtractionWithSource(
             outcome.processing,
             outcome.runtime);
         outcome.outputs_finalized = true;
+        if (const auto missing = writer->missingGpsCount(); observer && missing) {
+          observer->onEvent(WarningEvent{std::to_string(missing)
+              + (missing == 1 ? " image saved" : " images saved") + " without a GPS fix"});
+        }
       } else {
         writer->discardEmpty();
         outcome.output_paths.reset();

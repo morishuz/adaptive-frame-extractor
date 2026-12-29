@@ -718,7 +718,7 @@ int runApplication(int argc, char** argv) {
               gui::pathFromUtf8(input_video),
               gui::pathFromUtf8(output_directory),
               preview.timestamp_seconds,
-              still.image_format, still.image_bit_depth)) {
+              still)) {
         manual_export_snapshot = gui::ManualFrameExportSnapshot{
             .phase = gui::ManualFrameExportPhase::saving};
         manual_export_notice_until = {};
@@ -827,9 +827,8 @@ int runApplication(int argc, char** argv) {
       const auto filename = manual_export_snapshot.output_path.filename().string();
       ImGui::TextColored(
           ImVec4{0.30F, 0.82F, 0.52F, 1.0F},
-          manual_export_snapshot.already_exists
-              ? "Already saved: %s"
-              : "Saved: %s",
+          manual_export_snapshot.missing_gps ? "No GPS fix: %s"
+              : manual_export_snapshot.already_exists ? "Already saved: %s" : "Saved: %s",
           filename.c_str());
     }
     if (show_metric_plots) {

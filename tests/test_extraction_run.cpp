@@ -410,3 +410,73 @@ TEST_CASE("PNG and LZW TIFF keep identical samples and label only HDR and tone-m
     }
   }
 }
+
+TEST_CASE("metadata follows the original timeline across regions and leaves colour tags intact") {
+  const MaterializedFixture fixture{"arib-std-b67.mkv"};
+  const auto output = uniqueOutputDirectory("metadata");
+  std::filesystem::create_directories(output);
+  const auto video = output / "flight.mkv";
+  std::filesystem::copy_file(fixture.path(), video);
+  std::ofstream{output / "flight.SRT"}
+      << "1\n00:00:00,000 --> 00:00:00,200\n2026-07-01 09:12:00.123\n"
+         "[latitude: 40.0] [longitude: 1.5] [abs_alt: 90]\n\n"
+         "2\n00:00:00,600 --> 00:00:00,800\n2026-07-01 09:12:01.723\n"
+         "[latitude: -42.5] [longitude: 1.7] [abs_alt: -3]\n";
+  fe::ProcessOptions options;
+  options.regions = {{0, 0.2}, {0.6, 0.8}};
+  options.fixed_frame_interval = 1;
+  using enum fe::ImageFormat;
+  for (const auto format : {jpg, png, png_hdr, tiff, tiff_hdr}) {
+    CAPTURE(format);
+    fe::Config config;
+    config.output.image_format = format;
+    const auto file = [&](bool enabled) {
+      config.output.embed_metadata = enabled;
+      const auto run = fe::runExtraction({video, output, config, options, {}});
+      INFO(run.error);
+      REQUIRE(run.outputs_finalized);
+      REQUIRE(run.processing.regions_processed == 2);
+      REQUIRE(run.output_paths);
+      CHECK(fe::loadConfig(run.output_paths->config_path) == config);
+      const auto path = [&](const char* name) {
+        return run.output_paths->keyframe_dir
+            / (std::string{name} + "." + fe::toString(fe::withHdr(format, false)));
+      };
+      CHECK(readText(path("keyframe_0001_000001")).find("2026:07:01") == std::string::npos);
+      CHECK(readText(path("keyframe_0003_000004")).find("2026:07:01") == std::string::npos);
+      return path("keyframe_0002_000003");
+    };
+    const auto plain = file(false);
+    const auto tagged = file(true);
+    CHECK(readText(plain).find("2026:07:01") == std::string::npos);
+    const auto bytes = readText(tagged);
+    CHECK(bytes.find("2026:07:01 09:12:01") != std::string::npos);
+    CHECK(bytes.find("+00:00") == std::string::npos);
+    if (fe::isTiff(format)) {
+      std::unique_ptr<TIFF, decltype(&TIFFClose)> tif{TIFFOpen(tagged.string().c_str(), "r"), TIFFClose};
+      REQUIRE(tif);
+      std::uint32_t length{};
+      void* profile{};
+      REQUIRE(TIFFGetField(tif.get(), TIFFTAG_ICCPROFILE, &length, &profile));
+      std::uint64_t gps{};
+      REQUIRE(TIFFGetField(tif.get(), TIFFTAG_GPSIFD, &gps));
+      REQUIRE(TIFFReadGPSDirectory(tif.get(), gps));
+      char* ref{};
+      double* lat{};
+      REQUIRE(TIFFGetField(tif.get(), GPSTAG_LATITUDEREF, &ref));
+      CHECK(std::string{ref} == "S");
+      REQUIRE(TIFFGetField(tif.get(), GPSTAG_LATITUDE, &lat));
+      CHECK(lat[0] == 42);
+      CHECK(lat[1] == 30);
+    } else {
+      CHECK(bytes.find(format == jpg ? "Exif" : "eXIf") != std::string::npos);
+      CHECK(bytes.find(format == jpg ? "ICC_PROFILE" : format == png ? "sRGB" : "cICP")
+            != std::string::npos);
+      const auto a = cv::imread(plain.string(), cv::IMREAD_UNCHANGED);
+      const auto b = cv::imread(tagged.string(), cv::IMREAD_UNCHANGED);
+      REQUIRE_FALSE(b.empty());
+      CHECK(cv::norm(a, b, cv::NORM_INF) == 0);
+    }
+  }
+  std::filesystem::remove_all(output);
+}

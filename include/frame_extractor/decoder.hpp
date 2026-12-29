@@ -44,6 +44,7 @@ struct VideoInfo {
   bool software_fallback{};
   std::optional<HdrColor> hdr_color{};
   int source_bit_depth{};
+  std::string container_format{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
   [[nodiscard]] std::optional<double> estimatedDurationSeconds() const;

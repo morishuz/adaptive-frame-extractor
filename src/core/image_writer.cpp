@@ -1,6 +1,7 @@
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
+#include "exif_writer.hpp"
 #include "icc_profile.hpp"
 #include "tiff_writer.hpp"
 
@@ -91,7 +92,8 @@ ImageFileWriter::ImageFileWriter(
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
     const cv::Mat& frame_bgr,
-    std::optional<HdrColor> source_hdr) const {
+    std::optional<HdrColor> source_hdr,
+    const FrameMetadata& metadata) const {
   if (isHdrFormat(format_) && (!source_hdr || frame_bgr.type() != CV_16UC3)) {
     throw std::invalid_argument("HDR output requires a 16-bit frame with HDR color metadata");
   }
@@ -119,13 +121,18 @@ void ImageFileWriter::writeAtomically(
   }
   AtomicOutputFile output_file{path};
   if (isTiff(format_)) {
-    writeTiff(output_file.temporaryPath(), frame_bgr, format_, source_hdr);
+    writeTiff(output_file.temporaryPath(), frame_bgr, format_, source_hdr, metadata);
     output_file.publish();
     return;
   }
   try {
     std::vector<unsigned char> encoded;
-    if (!cv::imencode(path.extension().string(), frame_bgr, encoded, encoding_parameters_)) {
+    const auto extension = path.extension().string();
+    const bool ok = metadata.empty()
+        ? cv::imencode(extension, frame_bgr, encoded, encoding_parameters_)
+        : cv::imencodeWithMetadata(extension, frame_bgr, {cv::IMAGE_METADATA_EXIF},
+              std::vector<std::vector<unsigned char>>{encodeExif(metadata)}, encoded, encoding_parameters_);
+    if (!ok) {
       throw std::runtime_error("encoder returned no output");
     }
     if (format_ == ImageFormat::png_hdr) {

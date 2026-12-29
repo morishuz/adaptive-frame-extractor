@@ -88,7 +88,7 @@ TEST_CASE("live preview and thumbnails match native-size HDR patches at both PNG
     REQUIRE(image.type() == (sixteen ? CV_16UC3 : CV_8UC3));
     gui::ManualFrameExporter manual;
     REQUIRE(manual.start(fixture.path(), output, snapshot.preview->timestamp_seconds,
-                         fe::ImageFormat::png, depth));
+                         {fe::ImageFormat::png, depth}));
     manual.join();
     const auto capture = manual.takeSnapshot();
     REQUIRE(capture.phase == gui::ManualFrameExportPhase::complete);

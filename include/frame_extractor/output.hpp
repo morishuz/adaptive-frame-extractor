@@ -2,6 +2,7 @@
 
 #include "frame_extractor/config.hpp"
 #include "frame_extractor/decoder.hpp"
+#include "frame_extractor/metadata.hpp"
 #include "frame_extractor/processor.hpp"
 
 #include <chrono>
@@ -37,7 +38,8 @@ class RunOutputWriter final : public SelectedFrameSink {
   RunOutputWriter(
       const std::filesystem::path& base_output_dir,
       const Config& config,
-      RunOutputOptions options = {});
+      RunOutputOptions options = {},
+      MetadataTrack metadata = {});
   ~RunOutputWriter() override;
 
   void onFrameSelected(const SelectedFrame& selected, const cv::Mat& frame_bgr) override;
@@ -57,15 +59,18 @@ class RunOutputWriter final : public SelectedFrameSink {
 
   void discardEmpty();
 
+  [[nodiscard]] std::size_t missingGpsCount() const { return missing_gps_; }
   [[nodiscard]] const RunPaths& paths() const noexcept { return paths_; }
 
  private:
   OutputConfig output_;
   RunOutputOptions options_;
+  MetadataTrack metadata_;
   RunPaths paths_;
   std::unique_ptr<detail::AsyncImageWriter> image_writer_;
   std::unique_ptr<detail::VideoWriter> video_writer_;
   std::size_t enqueued_frames_{};
+  std::size_t missing_gps_{};
   bool finalized_{};
 };
 

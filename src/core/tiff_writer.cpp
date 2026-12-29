@@ -1,4 +1,5 @@
 #include "tiff_writer.hpp"
+#include "exif_writer.hpp"
 #include "hdr.hpp"
 #include "icc_profile.hpp"
 
@@ -52,7 +53,8 @@ std::vector<unsigned char> hdrProfile(HdrColor color) {
 }  // namespace
 
 void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr,
-               ImageFormat format, std::optional<HdrColor> source_hdr) {
+               ImageFormat format, std::optional<HdrColor> source_hdr,
+               const FrameMetadata& metadata) {
 #ifdef _WIN32
   TIFF* handle = TIFFOpenW(path.c_str(), "w");
 #else
@@ -60,6 +62,7 @@ void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr,
 #endif
   std::unique_ptr<TIFF, decltype(&TIFFClose)> file{handle, TIFFClose};
   if (!file) throw std::runtime_error("Cannot open TIFF output");
+  if (!metadata.empty()) writeExif(handle, metadata);
   const auto set = [&](ttag_t tag, auto... values) {
     if (!TIFFSetField(handle, tag, values...)) throw std::runtime_error("Cannot set TIFF field");
   };

@@ -61,7 +61,7 @@ elseif(APPLE)
 endif()
 
 find_package(yaml-cpp CONFIG REQUIRED)
-find_package(OpenCV 4 REQUIRED COMPONENTS core imgcodecs imgproc video)
+find_package(OpenCV 4.12 REQUIRED COMPONENTS core imgcodecs imgproc video)
 find_package(FFmpeg REQUIRED)
 find_package(TIFF REQUIRED)
 find_path(LCMS2_INCLUDE_DIR lcms2.h REQUIRED)
@@ -99,10 +99,14 @@ add_library(frame_extractor_core
   src/core/cpu_limits.cpp
   src/core/cuda_analysis.cpp
   src/core/decoder.cpp
+  src/core/dji_metadata.cpp
+  src/core/exif_writer.cpp
   src/core/extraction_run.cpp
+  src/core/gopro_metadata.cpp
   src/core/hdr.cpp
   src/core/image_processing.cpp
   src/core/image_writer.cpp
+  src/core/metadata.cpp
   src/core/output.cpp
   src/core/processor.cpp
   src/core/render.cpp
@@ -413,6 +417,7 @@ if(FRAME_EXTRACTOR_BUILD_TESTS)
     tests/test_decoder.cpp
     tests/test_extraction_run.cpp
     tests/test_image_processing.cpp
+    tests/test_metadata.cpp
     tests/test_output.cpp
     tests/test_processor.cpp
     tests/test_tracking.cpp

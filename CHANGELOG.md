@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Optionally include GPS, capture time and camera model in extracted stills. Thanks to [@notcooler](https://github.com/notcooler) for the original DJI support in [#14](https://github.com/morishuz/adaptive-frame-extractor/pull/14).
+
 ## 0.4.1 — 2026-12-29
 
 - Fixed lifted shadows in HDR-to-SDR stills and improved preview and scrubbing performance.

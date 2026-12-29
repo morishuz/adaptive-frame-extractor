@@ -267,7 +267,7 @@ TEST_CASE("scrubbing HLG and PQ footage matches the sRGB manual capture at the p
     const auto output = fixture.path().string() + "_manual";
     gui::ManualFrameExporter exporter;
     REQUIRE(exporter.start(fixture.path(), output, preview.timestamp_seconds,
-                           frame_extractor::ImageFormat::png, frame_extractor::ImageDepth::eight));
+                           {frame_extractor::ImageFormat::png, frame_extractor::ImageDepth::eight}));
     exporter.join();
     const auto saved = exporter.takeSnapshot();
     INFO(saved.error);

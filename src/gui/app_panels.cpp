@@ -208,6 +208,13 @@ ControlSidebarResult drawControlSidebar(
   if (isVideoFormat(project.image_format)) {
     ImGui::TextDisabled("One silent video, 30 fps");
   } else {
+    ImGui::BeginDisabled(!view.controls_enabled);
+    if (ImGui::Checkbox("Embed GPS and camera metadata", &project.embed_metadata)) {
+      result.project_changed = true;
+    }
+    ImGui::SetItemTooltip("Include GPS, capture time and camera model when available.\n"
+                          "Anyone with the image can read its location.");
+    ImGui::EndDisabled();
     ImGui::BeginDisabled(!view.controls_enabled || project.regions.empty());
     if (ImGui::Checkbox("Separate region folders", &project.group_keyframes_by_region)) {
       result.project_changed = true;

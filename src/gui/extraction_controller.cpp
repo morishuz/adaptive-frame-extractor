@@ -57,6 +57,8 @@ class GuiRunBridge final : public DiagnosticObserver,
       snapshot.selected_keyframes = selected->keyframe_index + 1U;
     } else if (const auto* warning = std::get_if<WarningEvent>(&event)) {
       snapshot.status = "Warning: " + warning->message;
+      if (!snapshot.warning.empty()) snapshot.warning += '\n';
+      snapshot.warning += warning->message;
     } else if (const auto* finished = std::get_if<RunFinishedEvent>(&event)) {
       snapshot.processed_frames = finished->processed_frames;
       snapshot.selected_keyframes = finished->selected_keyframes;

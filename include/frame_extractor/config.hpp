@@ -85,6 +85,7 @@ struct OutputConfig {
   ImageFormat image_format{ImageFormat::jpg};
 
   ImageDepth image_bit_depth{ImageDepth::automatic};
+  bool embed_metadata{};
 
   [[nodiscard]] constexpr bool use16Bit(int source_depth) const {
     if (isVideoFormat(image_format) || image_format == ImageFormat::jpg) {

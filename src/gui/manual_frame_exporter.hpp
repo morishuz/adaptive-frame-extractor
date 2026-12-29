@@ -20,6 +20,7 @@ struct ManualFrameExportSnapshot {
   std::optional<std::int64_t> decoded_frame_index;
   std::optional<double> timestamp_seconds;
   bool already_exists{};
+  bool missing_gps{};
   std::string error;
 };
 
@@ -39,8 +40,7 @@ class ManualFrameExporter final {
       std::filesystem::path input_video,
       std::filesystem::path output_directory,
       double timestamp_seconds,
-      ImageFormat image_format,
-      ImageDepth depth = ImageDepth::automatic);
+      OutputConfig output);
   void reset();
   [[nodiscard]] ManualFrameExportSnapshot takeSnapshot();
   void join();

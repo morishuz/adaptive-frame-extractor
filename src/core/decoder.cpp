@@ -574,6 +574,7 @@ class VideoDecoder::Impl {
           info_.reported_frame_count,
           info_.duration_seconds);
       info_.codec_name = codec->name != nullptr ? codec->name : "unknown";
+      info_.container_format = format_->iformat->name;
       if (options_.target_analysis_area_px) {
         analysis_frame_size_ = analysisFrameSize(
             cv::Size{info_.width, info_.height},

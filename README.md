@@ -36,7 +36,8 @@ about 8.57 fps or 116.67 ms between frames. Estimates use the average source
 rate. Each region includes its first and last frame.
 
 **Extract** saves a single frame under `manual_frames/`. Repeating a capture
-reuses the file.
+reuses the file. Captures with metadata use a separate `_metadata` file that
+is refreshed each time.
 
 **Video decoding** defaults to **Automatic**. For 1080p and larger videos it
 tries hardware acceleration and falls back to software when needed. Choose
@@ -67,6 +68,18 @@ Compatible Dolby Vision recordings retain the HLG base layer without dynamic met
 Each run saves `config.yaml`, `summary.txt`, `keyframes.csv` and a `keyframes/`
 folder. The CSV keeps source timestamps. For MP4 playback time in seconds,
 divide `keyframe_index` by 30.
+
+### Camera metadata
+
+Enable **Embed GPS and camera metadata** for JPEG, PNG or TIFF, or use
+`--embed-metadata` in the CLI (`output.embed_metadata` in YAML). This is off
+by default because anyone with the image can read its location.
+
+Frame Extractor reads supported DJI and GoPro telemetry or a matching DJI
+subtitle file such as `flight.SRT` beside `flight.mp4`. Embedded timing takes
+priority. Each frame uses its original video timestamp, including across
+regions. Frames without a valid reading omit GPS. Capture time and camera
+model are included when available, including from iPhone QuickTime tags.
 
 ## Command-line interface
 

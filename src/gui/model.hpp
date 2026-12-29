@@ -124,6 +124,7 @@ inline void appendMetricSamples(
 struct RunSnapshot {
   RunPhase phase{RunPhase::idle};
   std::string status;
+  std::string warning;
   std::string error;
   std::string run_directory;
   std::optional<std::size_t> total_frames;

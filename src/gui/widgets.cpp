@@ -76,6 +76,8 @@ RunResultAction drawRunResultPanel(const RunSnapshot& snapshot, ImVec2 button_si
     ImGui::SetItemTooltip("%s", snapshot.run_directory.c_str());
   }
 
+  if (!snapshot.warning.empty()) ImGui::TextWrapped("%s", snapshot.warning.c_str());
+
   if (snapshot.outcome
       && ImGui::BeginTable("Result values", 2, ImGuiTableFlags_SizingStretchProp)) {
     const auto row = [](const char* label) {

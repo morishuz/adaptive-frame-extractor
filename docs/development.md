@@ -44,6 +44,9 @@ software AV1 encoding, including 10-bit output. A custom build should enable
 `--enable-libaom` for this fallback. No external FFmpeg executable or zscale
 filter is needed at runtime.
 
+Use **OpenCV 4.12 or newer** for JPEG and PNG metadata encoding with
+`imencodeWithMetadata`.
+
 Use **Little CMS 2.18 or newer** for TIFF support. Earlier versions can write
 an incorrectly sized `cicp` tag in the ICC profile of HDR TIFFs. The pinned
 vcpkg build meets this requirement. If you use pkg-config, check the installed

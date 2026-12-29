@@ -11,6 +11,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace frame_extractor {
 namespace {
@@ -77,9 +78,11 @@ RunPaths createRunPaths(const std::filesystem::path& base_output_dir) {
 RunOutputWriter::RunOutputWriter(
     const std::filesystem::path& base_output_dir,
     const Config& config,
-    RunOutputOptions options)
+    RunOutputOptions options,
+    MetadataTrack metadata)
     : output_{config.output},
       options_{options},
+      metadata_{std::move(metadata)},
       paths_{createRunPaths(base_output_dir)} {
   try {
     output_.validate();
@@ -108,7 +111,9 @@ void RunOutputWriter::onDecodedFrameSelected(
     const auto image = renderStill(frame, output_);
     const auto path = paths_.run_dir / detail::keyframeRelativePath(
         selected, output_.image_format, options_.group_keyframes_by_region);
-    image_writer_->enqueue(path, image.bgr, image.source_hdr);
+    auto metadata = output_.embed_metadata ? metadata_.at(selected.ptsSeconds()) : FrameMetadata{};
+    if (output_.embed_metadata && !metadata.gps) ++missing_gps_;
+    image_writer_->enqueue(path, image.bgr, image.source_hdr, std::move(metadata));
   } else if (isHdrFormat(output_.image_format)) {
     video_writer_->appendHdr(frame);
   } else {

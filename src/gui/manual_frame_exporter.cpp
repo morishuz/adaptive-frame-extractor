@@ -98,7 +98,7 @@ std::filesystem::path sourceDirectoryName(const std::filesystem::path& input_vid
 std::filesystem::path outputPath(
     const std::filesystem::path& directory,
     const DecodedFrame& frame,
-    ImageFormat image_format, bool high_depth) {
+    ImageFormat image_format, bool high_depth, bool tagged) {
   std::ostringstream filename;
   // Seek-derived frame ordinals can collide on variable-rate video. Use the
   // source timestamp directly, without rounding it to a frame rate or seconds.
@@ -114,6 +114,7 @@ std::filesystem::path outputPath(
     if (frame.hdrColor()) filename << "_srgb";
     if (high_depth) filename << "_16bit";
   }
+  if (tagged) filename << "_metadata";
   filename << '.' << toString(withHdr(image_format, false));
   return directory / filename.str();
 }
@@ -152,7 +153,7 @@ class ManualFrameExporter::Impl {
       std::filesystem::path input_video,
       std::filesystem::path output_directory,
       double timestamp_seconds,
-      ImageFormat image_format, ImageDepth depth) {
+      OutputConfig output) {
     reapFinished();
     if (worker_.joinable()) {
       return false;
@@ -180,12 +181,12 @@ class ManualFrameExporter::Impl {
            input_video = std::move(input_video),
            output_directory = std::move(output_directory),
            timestamp_seconds,
-           image_format, depth] {
+           output] {
             run(
                 input_video,
                 output_directory,
                 timestamp_seconds,
-                image_format, depth);
+                output);
           }};
     } catch (const std::exception& error) {
       std::lock_guard lock{mutex_};
@@ -223,7 +224,7 @@ class ManualFrameExporter::Impl {
       const std::filesystem::path& input_video,
       const std::filesystem::path& output_directory,
       double target_seconds,
-      ImageFormat image_format, ImageDepth depth) noexcept {
+      OutputConfig output) noexcept {
     ManualFrameExportSnapshot result;
     try {
       const auto frame_directory = output_directory / "manual_frames"
@@ -250,17 +251,21 @@ class ManualFrameExporter::Impl {
         throw std::runtime_error("No video frame exists at or after the selected time");
       }
 
-      const OutputConfig output{image_format, depth};
+      const auto image_format = output.image_format;
       output.validate();
       const bool high_depth = output.use16Bit(selected->source_bit_depth);
+      const auto metadata = output.embed_metadata
+          ? MetadataTrack::load(input_video, source->info()).at(selected->ptsSeconds())
+          : FrameMetadata{};
       const auto output_path = outputPath(
-          frame_directory, *selected, image_format, high_depth);
-      const bool already_exists = existingRegularFile(output_path);
+          frame_directory, *selected, image_format, high_depth, !metadata.empty());
+      // A corrected sidecar can change the position of an existing capture.
+      const bool already_exists = existingRegularFile(output_path) && metadata.empty();
 
       if (!already_exists) {
         const auto image = renderStill(*selected, output);
         detail::ImageFileWriter{image_format}.writeAtomically(
-            output_path, image.bgr, image.source_hdr);
+            output_path, image.bgr, image.source_hdr, metadata);
       }
 
       result = ManualFrameExportSnapshot{
@@ -268,7 +273,8 @@ class ManualFrameExporter::Impl {
           .output_path = output_path,
           .decoded_frame_index = selected->decoded_frame_index,
           .timestamp_seconds = selected_timestamp,
-          .already_exists = already_exists};
+          .already_exists = already_exists,
+          .missing_gps = output.embed_metadata && !metadata.gps};
     } catch (const std::exception& error) {
       result = ManualFrameExportSnapshot{
           .phase = ManualFrameExportPhase::failed,
@@ -314,12 +320,12 @@ bool ManualFrameExporter::start(
     std::filesystem::path input_video,
     std::filesystem::path output_directory,
     double timestamp_seconds,
-    ImageFormat image_format, ImageDepth depth) {
+    OutputConfig output) {
   return impl_->start(
       std::move(input_video),
       std::move(output_directory),
       timestamp_seconds,
-      image_format, depth);
+      output);
 }
 
 void ManualFrameExporter::reset() { impl_->reset(); }

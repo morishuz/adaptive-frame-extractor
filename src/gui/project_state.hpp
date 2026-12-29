@@ -18,6 +18,7 @@ struct ProjectState {
   int frame_interval{8};
   ImageFormat image_format{ImageFormat::jpg};
   ImageDepth image_bit_depth{ImageDepth::eight};
+  bool embed_metadata{};
   bool group_keyframes_by_region{};
   double playhead_seconds{};
   std::vector<TimeRange> regions;

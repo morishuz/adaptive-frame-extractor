@@ -2,6 +2,7 @@
 
 #include "frame_extractor/config.hpp"
 #include "frame_extractor/decoder.hpp"
+#include "frame_extractor/metadata.hpp"
 
 #include <opencv2/core/mat.hpp>
 
@@ -26,7 +27,8 @@ class ImageFileWriter final {
   void writeAtomically(
       const std::filesystem::path& path,
       const cv::Mat& frame_bgr,
-      std::optional<HdrColor> source_hdr = {}) const;
+      std::optional<HdrColor> source_hdr = {},
+      const FrameMetadata& metadata = {}) const;
 
  private:
   ImageFormat format_;

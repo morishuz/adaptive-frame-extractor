@@ -31,6 +31,7 @@ struct CliOptions {
   std::optional<std::size_t> frame_interval;
   std::optional<fe::ImageFormat> format;
   std::optional<fe::ImageDepth> depth;
+  bool embed_metadata{};
 };
 
 std::atomic<fe::CancellationToken*> active_token{nullptr};
@@ -76,6 +77,7 @@ void printUsage(std::ostream& output) {
       << "  --output-dir PATH       Base directory for keyframes, CSV, and summary\n"
       << "  --bit-depth DEPTH       auto, 8 or 16 for PNG and TIFF (default auto)\n"
       << "  --format FORMAT         jpg, png, png_hdr, tiff, tiff_hdr, mp4, or mp4_hdr (HDR requires HLG/PQ)\n"
+      << "  --embed-metadata        Include GPS, capture time and camera model in stills\n"
       << "  --frame-interval N      Select every Nth frame instead of adaptive selection\n"
       << "  --start-frame N         First presentation-frame index (default: 0)\n"
       << "  --max-frames N          Maximum frames to process (must be >= 1)\n"
@@ -113,6 +115,8 @@ CliOptions parseArguments(int argc, char** argv) {
       options.config_path = requireValue(index, argc, argv, argument);
     } else if (argument == "--output-dir") {
       options.output_dir = requireValue(index, argc, argv, argument);
+    } else if (argument == "--embed-metadata") {
+      options.embed_metadata = true;
     } else if (argument == "--bit-depth") {
       options.depth = fe::parseImageDepth(std::string{requireValue(index, argc, argv, argument)});
     } else if (argument == "--format") {
@@ -244,6 +248,7 @@ int main(int argc, char** argv) {
       config.output.image_format = *options.format;
     }
     if (options.depth) config.output.image_bit_depth = *options.depth;
+    if (options.embed_metadata) config.output.embed_metadata = true;
     config.output.validate();
     fe::CancellationToken cancellation;
     TerminalObserver observer;

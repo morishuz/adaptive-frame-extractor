@@ -64,7 +64,7 @@ OutputConfig manualOutput(const ProjectState& project) {
         ? OutputConfig{ImageFormat::png_hdr, ImageDepth::sixteen}
         : defaultOutput(ImageFormat::png);
   }
-  return {project.image_format, project.image_bit_depth};
+  return {project.image_format, project.image_bit_depth, project.embed_metadata};
 }
 
 const char* outputLabel(OutputConfig output) {
@@ -129,6 +129,7 @@ ProjectState ProjectStore::load(const std::filesystem::path& input_video) const 
   if (!isVideoFormat(state.image_format) && state.image_bit_depth == ImageDepth::automatic) {
     state.image_bit_depth = isHdrFormat(state.image_format) ? ImageDepth::sixteen : ImageDepth::eight;
   }
+  state.embed_metadata = root["embed_metadata"].as<bool>(false);
   state.group_keyframes_by_region =
       root["group_keyframes_by_region"].as<bool>(false);
   state.playhead_seconds = root["playhead_seconds"].as<double>(0.0);
@@ -173,6 +174,7 @@ void ProjectStore::save(
   root["frame_interval"] = state.frame_interval;
   root["image_bit_depth"] = toString(state.image_bit_depth);
   root["image_format"] = toString(state.image_format);
+  root["embed_metadata"] = state.embed_metadata;
   root["group_keyframes_by_region"] = state.group_keyframes_by_region;
   root["playhead_seconds"] = state.playhead_seconds;
   for (const auto& region : normalizeTimeRanges(state.regions)) {
@@ -220,7 +222,8 @@ ProcessOptions processOptionsForProject(
 }
 
 Config configForProject(const ProjectState& state, Config profile_config) {
-  profile_config.output = {state.image_format, state.image_bit_depth};
+  profile_config.output = {state.image_format, state.image_bit_depth,
+                           state.embed_metadata && !isVideoFormat(state.image_format)};
   return profile_config;
 }
 

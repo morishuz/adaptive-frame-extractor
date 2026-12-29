@@ -54,6 +54,7 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   saved.selection = gui::SelectionChoice::fixed;
   saved.frame_interval = 10;
   saved.image_format = fe::ImageFormat::tiff;
+  saved.embed_metadata = true;
   saved.image_bit_depth = fe::ImageDepth::eight;
   saved.group_keyframes_by_region = true;
   saved.playhead_seconds = 12.75;
@@ -64,6 +65,9 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   CHECK(loaded.selection == gui::SelectionChoice::fixed);
   CHECK(loaded.frame_interval == 10);
   CHECK(loaded.image_format == fe::ImageFormat::tiff);
+  CHECK(loaded.embed_metadata);
+  CHECK(gui::manualOutput(loaded).embed_metadata);
+  CHECK(gui::configForProject(loaded, {}).output.embed_metadata);
   CHECK(loaded.image_bit_depth == fe::ImageDepth::eight);
   CHECK(loaded.group_keyframes_by_region);
   CHECK(loaded.playhead_seconds == Catch::Approx(12.75));
@@ -93,6 +97,7 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   const auto loaded_legacy = store.load(input_video);
   CHECK(loaded_legacy.frame_interval == 12);
   CHECK(loaded_legacy.image_format == fe::ImageFormat::jpg);
+  CHECK_FALSE(loaded_legacy.embed_metadata);
 
   std::ofstream{state_file} << "selection: fixed\nframe_interval: 0\n";
   CHECK(store.load(input_video).frame_interval == 8);
