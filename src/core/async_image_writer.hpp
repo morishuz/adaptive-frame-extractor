@@ -11,6 +11,7 @@
 #include <exception>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -37,7 +38,8 @@ class AsyncImageWriter final {
   void enqueue(
       std::filesystem::path path,
       const cv::Mat& frame_bgr,
-      std::optional<HdrColor> hdr = {});
+      std::optional<HdrColor> hdr = {},
+      std::optional<FrameTelemetry> telemetry = std::nullopt);
   void finish();
 
   [[nodiscard]] std::size_t writtenCount() const;
@@ -49,6 +51,7 @@ class AsyncImageWriter final {
     cv::Mat frame_bgr;
     std::size_t memory_bytes{};
     std::optional<HdrColor> hdr{};
+    std::optional<FrameTelemetry> telemetry{};
   };
 
   void writeImage(const PendingImage& image) const;

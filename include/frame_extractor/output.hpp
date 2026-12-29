@@ -3,6 +3,7 @@
 #include "frame_extractor/config.hpp"
 #include "frame_extractor/decoder.hpp"
 #include "frame_extractor/processor.hpp"
+#include "frame_extractor/telemetry.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -30,6 +31,12 @@ struct RunPaths {
 
 struct RunOutputOptions {
   bool group_keyframes_by_region{};
+  // When set, each saved image gets the EXIF metadata of the telemetry sample
+  // closest to its frame.
+  std::shared_ptr<const DroneTelemetry> drone_telemetry{};
+  // An SRT file to read telemetry from instead of the one next to the video.
+  // Used when the run loads telemetry itself (drone_telemetry is unset).
+  std::filesystem::path drone_metadata_srt{};
 };
 
 class RunOutputWriter final : public SelectedFrameSink {
@@ -60,6 +67,9 @@ class RunOutputWriter final : public SelectedFrameSink {
   [[nodiscard]] const RunPaths& paths() const noexcept { return paths_; }
 
  private:
+  // The telemetry sample closest to the frame, when there is one to embed.
+  [[nodiscard]] std::optional<FrameTelemetry> telemetryFor(const SelectedFrame& selected) const;
+
   OutputConfig output_;
   RunOutputOptions options_;
   RunPaths paths_;

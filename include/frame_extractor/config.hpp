@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace frame_extractor {
 
@@ -21,6 +22,13 @@ enum class ImageFormat { jpg, png, png_hdr, tiff, tiff_hdr, mp4, mp4_hdr };
 }
 
 [[nodiscard]] std::optional<ImageFormat> parseOutputFormat(std::string value);
+
+// Where drone telemetry for EXIF embedding comes from.
+//   automatic: the video's DJI metadata track combined with its SRT subtitle
+//              file (same name, .SRT extension, same folder)
+//   video:     only the video's metadata track
+//   srt:       only an SRT subtitle file
+enum class DroneMetadataSource { automatic, video, srt };
 
 struct DisConfig {
   DisPreset preset{DisPreset::ultrafast};
@@ -85,6 +93,11 @@ struct OutputConfig {
   ImageFormat image_format{ImageFormat::jpg};
 
   ImageDepth image_bit_depth{ImageDepth::automatic};
+  // Copy per-frame DJI drone telemetry (GPS position, altitude, time) from the
+  // video into each saved image's EXIF metadata. Videos without telemetry are
+  // saved without it and a warning is reported. MP4 output does not carry it.
+  bool embed_drone_metadata{false};
+  DroneMetadataSource drone_metadata_source{DroneMetadataSource::automatic};
 
   [[nodiscard]] constexpr bool use16Bit(int source_depth) const {
     if (isVideoFormat(image_format) || image_format == ImageFormat::jpg) {
@@ -115,5 +128,8 @@ struct Config {
 [[nodiscard]] std::string dumpConfigYaml(const Config& config);
 [[nodiscard]] std::string toString(DisPreset preset);
 [[nodiscard]] std::string toString(ImageFormat format);
+[[nodiscard]] std::string toString(DroneMetadataSource source);
+// Accepts "auto", "video", or "srt" (any case); throws std::invalid_argument.
+[[nodiscard]] DroneMetadataSource parseDroneMetadataSource(std::string_view text);
 
 }  // namespace frame_extractor

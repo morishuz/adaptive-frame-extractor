@@ -23,6 +23,14 @@ struct ManualFrameExportSnapshot {
   std::string error;
 };
 
+// Drone telemetry to embed as EXIF in a manual capture.
+struct ManualDroneMetadata {
+  bool embed{};
+  DroneMetadataSource source{DroneMetadataSource::automatic};
+  // Overrides the SRT file next to the video; empty uses that one.
+  std::filesystem::path srt_file;
+};
+
 using ManualFrameSourceFactory = std::function<
     std::unique_ptr<FrameSource>(const std::filesystem::path&)>;
 
@@ -40,7 +48,8 @@ class ManualFrameExporter final {
       std::filesystem::path output_directory,
       double timestamp_seconds,
       ImageFormat image_format,
-      ImageDepth depth = ImageDepth::automatic);
+      ImageDepth depth = ImageDepth::automatic,
+      ManualDroneMetadata drone_metadata = {});
   void reset();
   [[nodiscard]] ManualFrameExportSnapshot takeSnapshot();
   void join();

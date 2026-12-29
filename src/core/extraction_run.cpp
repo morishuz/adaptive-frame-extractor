@@ -1,6 +1,7 @@
 #include "frame_extractor/extraction_run.hpp"
 
 #include "frame_extractor/decoder.hpp"
+#include "frame_extractor/telemetry.hpp"
 #include "extraction_source.hpp"
 
 #include <chrono>
@@ -50,6 +51,22 @@ std::string currentExceptionMessage() {
   }
 }
 
+// Telemetry is a convenience: a video without it, or one that cannot be read
+// for it, still produces images, with a warning.
+std::shared_ptr<const DroneTelemetry> loadRunTelemetry(
+    const ExtractionRunRequest& request,
+    DiagnosticObserver* observer) {
+  auto lookup = loadDroneTelemetry(
+      request.input_video,
+      request.config.output.drone_metadata_source,
+      request.output_options.drone_metadata_srt);
+  if (!lookup.telemetry && observer != nullptr) {
+    observer->onEvent(WarningEvent{
+        "No DJI telemetry found (" + lookup.warning + "); images are saved without it"});
+  }
+  return std::move(lookup.telemetry);
+}
+
 void appendError(std::string& destination, std::string message) {
   if (message.empty()) {
     return;
@@ -85,6 +102,13 @@ ExtractionRunResult detail::runExtractionWithSource(
       throw std::invalid_argument("HDR export requires an HLG or PQ video");
     }
     if (request.output_directory) {
+      if (request.config.output.embed_drone_metadata && !request.output_options.drone_telemetry) {
+        if (!isVideoFormat(request.config.output.image_format)) {
+          request.output_options.drone_telemetry = loadRunTelemetry(request, observer);
+        } else if (observer != nullptr) {
+          observer->onEvent(WarningEvent{"Drone metadata is not written to MP4 output"});
+        }
+      }
       writer = std::make_unique<RunOutputWriter>(
           *request.output_directory, request.config, request.output_options);
       outcome.output_paths = writer->paths();

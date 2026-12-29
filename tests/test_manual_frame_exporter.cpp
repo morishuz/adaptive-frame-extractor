@@ -357,3 +357,26 @@ TEST_CASE("manual HDR and standard PNG captures coexist at the same timestamp") 
   CHECK(tiff.output_path.extension() == ".tiff");
   CHECK(cv::imread(hdr.output_path.string(), cv::IMREAD_UNCHANGED).type() == CV_16UC3);
 }
+
+TEST_CASE("manual captures with drone metadata are kept apart from plain ones") {
+  const fe::test::MaterializedFixture fixture{"arib-std-b67.mkv"};
+  TestDirectory output{"frame_extractor_manual_gps"};
+  std::filesystem::create_directories(output.path);
+  const auto srt = output.path / "flight.srt";
+  std::ofstream{srt} << "1\n00:00:00,000 --> 00:00:00,033\n"
+                        "[iso: 100] [latitude: 51.5] [longitude: 5.5]\n\n";
+  gui::ManualFrameExporter exporter;
+  for (const auto format : {fe::ImageFormat::jpg, fe::ImageFormat::tiff_hdr}) {
+    REQUIRE(exporter.start(fixture.path(), output.path, 0.0, format));
+    const auto plain = waitForTerminal(exporter);
+    REQUIRE(plain.phase == gui::ManualFrameExportPhase::complete);
+    REQUIRE(exporter.start(
+        fixture.path(), output.path, 0.0, format, fe::ImageDepth::automatic,
+        gui::ManualDroneMetadata{true, fe::DroneMetadataSource::srt, srt}));
+    const auto tagged = waitForTerminal(exporter);
+    REQUIRE(tagged.phase == gui::ManualFrameExportPhase::complete);
+    CHECK(tagged.output_path.stem() == plain.output_path.stem().string() + "_gps");
+    CHECK(std::filesystem::file_size(tagged.output_path)
+          > std::filesystem::file_size(plain.output_path));
+  }
+}

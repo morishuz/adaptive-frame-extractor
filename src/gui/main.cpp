@@ -1,6 +1,7 @@
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/config.hpp"
+#include "frame_extractor/telemetry.hpp"
 
 #include "app_panels.hpp"
 #include "app_preferences.hpp"
@@ -231,6 +232,7 @@ int runApplication(int argc, char** argv) {
   gui::AppPreferencesStore preferences_store;
   DialogMailbox video_dialog;
   DialogMailbox output_dialog;
+  DialogMailbox srt_dialog;
   std::string dialog_error;
   gui::AppPreferences preferences;
   try {
@@ -263,6 +265,10 @@ int runApplication(int argc, char** argv) {
         gui::pathFromUtf8(input_video).parent_path() / "frame-extractor-output");
   }
   gui::ProjectState project;
+  // The SRT file next to input_video, for display; see the sidebar.
+  std::string sidecar_srt;
+  std::string sidecar_srt_video;
+  bool sidecar_srt_checked = false;
   std::optional<fe::VideoInfo> scrubber_video_info;
   std::optional<double> pending_in_seconds;
   double displayed_playhead_seconds{};
@@ -284,6 +290,10 @@ int runApplication(int argc, char** argv) {
   bool close_requested = false;
   bool quit_after_cancel = false;
 
+  static constexpr SDL_DialogFileFilter srt_filters[] = {
+      {"DJI subtitle files", "srt;SRT"},
+      {"All files", "*"},
+  };
   static constexpr SDL_DialogFileFilter video_filters[] = {
       {"Video files", "mov;mp4;m4v;avi;mkv;webm"},
       {"All files", "*"},
@@ -443,12 +453,20 @@ int runApplication(int argc, char** argv) {
       preferences.output_directory = gui::pathFromUtf8(output_directory);
       savePreferences();
     }
+    if (const auto selected = srt_dialog.takeSelection()) {
+      project.drone_metadata_srt = *selected;
+      invalidateCompletedRun();
+      markProjectDirty();
+    }
     const auto video_dialog_error = video_dialog.takeError();
     const auto output_dialog_error = output_dialog.takeError();
+    const auto srt_dialog_error = srt_dialog.takeError();
     if (!video_dialog_error.empty()) {
       dialog_error = video_dialog_error;
     } else if (!output_dialog_error.empty()) {
       dialog_error = output_dialog_error;
+    } else if (!srt_dialog_error.empty()) {
+      dialog_error = srt_dialog_error;
     }
 
     if (project_dirty && Clock::now() >= project_save_due) {
@@ -567,11 +585,23 @@ int runApplication(int argc, char** argv) {
     const auto source_fps = scrubber_video_info
         ? scrubber_video_info->framesPerSecond()
         : std::nullopt;
+    // Looked up once per video and whenever the option is switched on, rather
+    // than on every frame.
+    if (project.embed_drone_metadata
+        && (!sidecar_srt_checked || sidecar_srt_video != input_video)) {
+      sidecar_srt_video = input_video;
+      sidecar_srt_checked = true;
+      const auto sidecar = fe::findSidecarSrt(gui::pathFromUtf8(input_video));
+      sidecar_srt = sidecar ? gui::pathToUtf8(*sidecar) : std::string{};
+    } else if (!project.embed_drone_metadata) {
+      sidecar_srt_checked = false;
+    }
     const auto sidebar_result = gui::drawControlSidebar(
         gui::ControlSidebarView{
             .controls_enabled = controls_enabled && !manual_export_saving,
             .input_video = input_video,
             .output_directory = output_directory,
+            .sidecar_srt = sidecar_srt,
             .dialog_error = dialog_error,
             .source_fps = source_fps,
             .hdr_input = scrubber_video_info && scrubber_video_info->hdr_color.has_value(),
@@ -610,6 +640,22 @@ int runApplication(int argc, char** argv) {
             window,
             video_filters,
             static_cast<int>(std::size(video_filters)),
+            default_location.empty() ? nullptr : default_location.c_str(),
+            false);
+        break;
+      }
+      case gui::ControlAction::choose_srt_file: {
+        std::string default_location = project.drone_metadata_srt.empty()
+            ? (sidecar_srt.empty()
+                   ? gui::pathToUtf8(gui::pathFromUtf8(input_video).parent_path())
+                   : sidecar_srt)
+            : project.drone_metadata_srt;
+        SDL_ShowOpenFileDialog(
+            dialogCallback,
+            &srt_dialog,
+            window,
+            srt_filters,
+            static_cast<int>(std::size(srt_filters)),
             default_location.empty() ? nullptr : default_location.c_str(),
             false);
         break;
@@ -718,7 +764,11 @@ int runApplication(int argc, char** argv) {
               gui::pathFromUtf8(input_video),
               gui::pathFromUtf8(output_directory),
               preview.timestamp_seconds,
-              still.image_format, still.image_bit_depth)) {
+              still.image_format, still.image_bit_depth,
+              gui::ManualDroneMetadata{
+                  .embed = project.embed_drone_metadata,
+                  .source = project.drone_metadata_source,
+                  .srt_file = gui::pathFromUtf8(project.drone_metadata_srt)})) {
         manual_export_snapshot = gui::ManualFrameExportSnapshot{
             .phase = gui::ManualFrameExportPhase::saving};
         manual_export_notice_until = {};

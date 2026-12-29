@@ -129,6 +129,14 @@ ProjectState ProjectStore::load(const std::filesystem::path& input_video) const 
   if (!isVideoFormat(state.image_format) && state.image_bit_depth == ImageDepth::automatic) {
     state.image_bit_depth = isHdrFormat(state.image_format) ? ImageDepth::sixteen : ImageDepth::eight;
   }
+  state.embed_drone_metadata = root["embed_drone_metadata"].as<bool>(false);
+  try {
+    state.drone_metadata_source =
+        parseDroneMetadataSource(root["drone_metadata_source"].as<std::string>("auto"));
+  } catch (const std::invalid_argument&) {
+    state.drone_metadata_source = DroneMetadataSource::automatic;
+  }
+  state.drone_metadata_srt = root["drone_metadata_srt"].as<std::string>("");
   state.group_keyframes_by_region =
       root["group_keyframes_by_region"].as<bool>(false);
   state.playhead_seconds = root["playhead_seconds"].as<double>(0.0);
@@ -173,6 +181,11 @@ void ProjectStore::save(
   root["frame_interval"] = state.frame_interval;
   root["image_bit_depth"] = toString(state.image_bit_depth);
   root["image_format"] = toString(state.image_format);
+  root["embed_drone_metadata"] = state.embed_drone_metadata;
+  root["drone_metadata_source"] = toString(state.drone_metadata_source);
+  if (!state.drone_metadata_srt.empty()) {
+    root["drone_metadata_srt"] = state.drone_metadata_srt;
+  }
   root["group_keyframes_by_region"] = state.group_keyframes_by_region;
   root["playhead_seconds"] = state.playhead_seconds;
   for (const auto& region : normalizeTimeRanges(state.regions)) {
@@ -220,14 +233,23 @@ ProcessOptions processOptionsForProject(
 }
 
 Config configForProject(const ProjectState& state, Config profile_config) {
-  profile_config.output = {state.image_format, state.image_bit_depth};
+  profile_config.output = {
+      state.image_format,
+      state.image_bit_depth,
+      state.embed_drone_metadata,
+      state.drone_metadata_source};
   return profile_config;
 }
 
 RunOutputOptions outputOptionsForProject(const ProjectState& state) {
-  return RunOutputOptions{
+  RunOutputOptions options;
+  options.group_keyframes_by_region =
       state.group_keyframes_by_region && !state.regions.empty()
-      && !isVideoFormat(state.image_format)};
+      && !isVideoFormat(state.image_format);
+  if (!state.drone_metadata_srt.empty()) {
+    options.drone_metadata_srt = pathFromUtf8(state.drone_metadata_srt);
+  }
+  return options;
 }
 
 std::optional<std::size_t> regionIndexAt(

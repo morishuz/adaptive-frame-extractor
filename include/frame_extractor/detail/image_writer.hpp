@@ -2,6 +2,7 @@
 
 #include "frame_extractor/config.hpp"
 #include "frame_extractor/decoder.hpp"
+#include "frame_extractor/telemetry.hpp"
 
 #include <opencv2/core/mat.hpp>
 
@@ -21,10 +22,12 @@ class ImageFileWriter final {
       ImageFormat format,
       ImageEncodingSettings settings = {});
 
+  // When telemetry is given and has a position, it is embedded as EXIF.
   void writeAtomically(
       const std::filesystem::path& path,
       const cv::Mat& frame_bgr,
-      std::optional<HdrColor> hdr = {}) const;
+      std::optional<HdrColor> hdr = {},
+      const FrameTelemetry* telemetry = nullptr) const;
 
  private:
   ImageFormat format_;

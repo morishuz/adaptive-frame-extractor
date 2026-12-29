@@ -250,7 +250,10 @@ Config loadConfig(const std::filesystem::path& path) {
        "points_plot_color_rgb",
        "threshold_line_color_rgb",
        "trigger_line_color_rgb"});
-  validateKeys(output, "output", {"image_format", "image_bit_depth"});
+  validateKeys(
+      output,
+      "output",
+      {"image_format", "image_bit_depth", "embed_drone_metadata", "drone_metadata_source"});
 
   config.target_analysis_area_px = integerAtLeast(
       root, "target_analysis_area_px", config.target_analysis_area_px, 1);
@@ -314,6 +317,15 @@ Config loadConfig(const std::filesystem::path& path) {
     config.output.image_bit_depth = parseImageDepth(output["image_bit_depth"].as<std::string>());
   }
   config.output.validate();
+  config.output.embed_drone_metadata = scalarOr<bool>(
+      output, "embed_drone_metadata", config.output.embed_drone_metadata);
+  if (const auto source = output["drone_metadata_source"]) {
+    try {
+      config.output.drone_metadata_source = parseDroneMetadataSource(source.as<std::string>());
+    } catch (const std::invalid_argument&) {
+      throw std::invalid_argument("output.drone_metadata_source must be one of: auto, srt, video");
+    }
+  }
   return config;
 }
 
@@ -352,6 +364,8 @@ std::string dumpConfigYaml(const Config& config) {
 
   root["output"]["image_bit_depth"] = toString(config.output.image_bit_depth);
   root["output"]["image_format"] = toString(config.output.image_format);
+  root["output"]["embed_drone_metadata"] = config.output.embed_drone_metadata;
+  root["output"]["drone_metadata_source"] = toString(config.output.drone_metadata_source);
 
   YAML::Emitter emitter;
   emitter << root;
@@ -435,6 +449,32 @@ std::string toString(ImageFormat format) {
       return "mp4_hdr";
   }
   throw std::logic_error("Unknown image format");
+}
+
+std::string toString(DroneMetadataSource source) {
+  switch (source) {
+    case DroneMetadataSource::automatic:
+      return "auto";
+    case DroneMetadataSource::video:
+      return "video";
+    case DroneMetadataSource::srt:
+      return "srt";
+  }
+  throw std::logic_error("Unknown drone metadata source");
+}
+
+DroneMetadataSource parseDroneMetadataSource(std::string_view text) {
+  const auto value = lowercase(std::string{text});
+  if (value == "auto" || value == "automatic") {
+    return DroneMetadataSource::automatic;
+  }
+  if (value == "video") {
+    return DroneMetadataSource::video;
+  }
+  if (value == "srt") {
+    return DroneMetadataSource::srt;
+  }
+  throw std::invalid_argument("drone metadata source must be one of: auto, srt, video");
 }
 
 }  // namespace frame_extractor

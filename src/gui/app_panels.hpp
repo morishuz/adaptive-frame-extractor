@@ -23,6 +23,7 @@ enum class ControlAction {
   toggle_decoder,
   choose_video,
   choose_output_directory,
+  choose_srt_file,
   start_extraction,
   cancel_extraction,
   quit,
@@ -34,6 +35,8 @@ struct ControlSidebarView {
   bool controls_enabled{};
   std::string_view input_video;
   std::string_view output_directory;
+  // The SRT file next to the input video (UTF-8), empty when there is none.
+  std::string_view sidecar_srt;
   std::string_view dialog_error;
   std::optional<double> source_fps;
   bool hdr_input{};

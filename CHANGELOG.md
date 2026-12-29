@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Optionally embed DJI drone telemetry (GPS position, altitude, capture time and camera settings) from the video's metadata track or SRT file into saved images. Use **Embed drone GPS metadata** in the desktop app or `--embed-metadata` in the CLI.
+
 ## 0.4.0 — 2026-12-28
 
 - Export lossless TIFFs and choose 8-bit or 16-bit SDR for PNG and TIFF. HLG and PQ footage can also be saved as 16-bit HDR stills.

@@ -99,6 +99,7 @@ add_library(frame_extractor_core
   src/core/cpu_limits.cpp
   src/core/cuda_analysis.cpp
   src/core/decoder.cpp
+  src/core/exif_writer.cpp
   src/core/extraction_run.cpp
   src/core/hdr.cpp
   src/core/image_processing.cpp
@@ -106,6 +107,8 @@ add_library(frame_extractor_core
   src/core/output.cpp
   src/core/processor.cpp
   src/core/run_files.cpp
+  src/core/srt_telemetry.cpp
+  src/core/telemetry.cpp
   src/core/tiff_writer.cpp
   src/core/tracking.cpp
   src/core/video_writer.cpp
@@ -415,6 +418,7 @@ if(FRAME_EXTRACTOR_BUILD_TESTS)
     tests/test_image_processing.cpp
     tests/test_output.cpp
     tests/test_processor.cpp
+    tests/test_telemetry.cpp
     tests/test_tracking.cpp
   )
   target_link_libraries(frame_extractor_tests

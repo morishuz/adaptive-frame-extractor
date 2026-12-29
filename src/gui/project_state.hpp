@@ -18,6 +18,12 @@ struct ProjectState {
   int frame_interval{8};
   ImageFormat image_format{ImageFormat::jpg};
   ImageDepth image_bit_depth{ImageDepth::eight};
+  // Copy DJI GPS telemetry from the video or its SRT file into saved images'
+  // EXIF data.
+  bool embed_drone_metadata{};
+  DroneMetadataSource drone_metadata_source{DroneMetadataSource::automatic};
+  // A chosen SRT file (UTF-8); empty uses the one next to the video.
+  std::string drone_metadata_srt;
   bool group_keyframes_by_region{};
   double playhead_seconds{};
   std::vector<TimeRange> regions;

@@ -6,6 +6,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cstdint>
 #include <filesystem>
@@ -202,6 +203,64 @@ ControlSidebarResult drawControlSidebar(
         : "Hable tone mapping converts HDR to BT.709 SDR for standard displays.");
   }
   ImGui::EndDisabled();
+  ImGui::BeginDisabled(!view.controls_enabled);
+  if (ImGui::Checkbox("Embed drone GPS metadata", &project.embed_drone_metadata)) {
+    result.project_changed = true;
+  }
+  ImGui::EndDisabled();
+  ImGui::SetItemTooltip(
+      "Copy each frame's GPS position, altitude, time, and camera settings "
+      "from the DJI telemetry in the video or its SRT file into the image's "
+      "EXIF data. Videos without telemetry are saved without it.");
+  if (project.embed_drone_metadata) {
+    ImGui::Indent();
+    ImGui::BeginDisabled(!view.controls_enabled);
+    constexpr std::array source_labels{"Automatic", "Video track", "SRT file"};
+    constexpr std::array sources{
+        DroneMetadataSource::automatic, DroneMetadataSource::video, DroneMetadataSource::srt};
+    const auto current = static_cast<std::size_t>(
+        std::ranges::find(sources, project.drone_metadata_source) - sources.begin());
+    ImGui::SetNextItemWidth(sidebar_button_width);
+    if (ImGui::BeginCombo("Source", source_labels[std::min(current, sources.size() - 1U)])) {
+      for (std::size_t index = 0; index < sources.size(); ++index) {
+        const bool selected = index == current;
+        if (ImGui::Selectable(source_labels[index], selected)) {
+          project.drone_metadata_source = sources[index];
+          result.project_changed = true;
+        }
+        if (selected) {
+          ImGui::SetItemDefaultFocus();
+        }
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip(
+        "Automatic combines the telemetry track in the video with the SRT "
+        "file the drone saved next to it, using whichever exists.");
+    if (project.drone_metadata_source != DroneMetadataSource::video) {
+      ImGui::BeginDisabled(!view.controls_enabled);
+      if (ImGui::Button("Choose SRT...", ImVec2{sidebar_button_width, 0.0F})) {
+        setAction(ControlAction::choose_srt_file);
+      }
+      ImGui::EndDisabled();
+      ImGui::SameLine();
+      if (!project.drone_metadata_srt.empty()) {
+        drawCompactPathLabel(project.drone_metadata_srt, "");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!view.controls_enabled);
+        if (ImGui::SmallButton("Reset")) {
+          project.drone_metadata_srt.clear();
+          result.project_changed = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SetItemTooltip("Use the SRT file next to the video instead.");
+      } else {
+        drawCompactPathLabel(view.sidecar_srt, "No SRT next to the video");
+      }
+    }
+    ImGui::Unindent();
+  }
   ImGui::Spacing();
   if (isVideoFormat(project.image_format)) {
     ImGui::TextDisabled("One silent video, 30 fps");

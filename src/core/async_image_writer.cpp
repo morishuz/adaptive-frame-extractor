@@ -30,7 +30,8 @@ AsyncImageWriter::~AsyncImageWriter() { closeAndJoin(); }
 void AsyncImageWriter::enqueue(
     std::filesystem::path path,
     const cv::Mat& frame_bgr,
-    std::optional<HdrColor> hdr) {
+    std::optional<HdrColor> hdr,
+    std::optional<FrameTelemetry> telemetry) {
   const auto memory_bytes = frame_bgr.total() * frame_bgr.elemSize();
   reserveCapacity(memory_bytes);
 
@@ -43,7 +44,7 @@ void AsyncImageWriter::enqueue(
         throw std::logic_error("cannot queue an image after output finalization");
       }
       pending_.push_back(PendingImage{
-          std::move(path), std::move(owned_frame), memory_bytes, hdr});
+          std::move(path), std::move(owned_frame), memory_bytes, hdr, std::move(telemetry)});
     }
   } catch (...) {
     releaseCapacity(memory_bytes);
@@ -68,7 +69,11 @@ const ImageEncodingSettings& AsyncImageWriter::encodingSettings() const noexcept
 }
 
 void AsyncImageWriter::writeImage(const PendingImage& image) const {
-  file_writer_.writeAtomically(image.path, image.frame_bgr, image.hdr);
+  file_writer_.writeAtomically(
+      image.path,
+      image.frame_bgr,
+      image.hdr,
+      image.telemetry ? &*image.telemetry : nullptr);
 }
 
 bool AsyncImageWriter::canAccept(std::size_t image_bytes) const {

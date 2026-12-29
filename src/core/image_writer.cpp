@@ -1,6 +1,7 @@
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
+#include "frame_extractor/detail/exif_writer.hpp"
 #include "tiff_writer.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -49,6 +50,31 @@ bool extensionMatches(
       : extension == ".png";
 }
 
+// libtiff writes the file itself, so the metadata is added to the finished
+// temporary file before it is published.
+void embedTiffTelemetry(
+    const std::filesystem::path& path,
+    const FrameTelemetry& telemetry) {
+  std::vector<unsigned char> encoded(std::filesystem::file_size(path));
+  std::ifstream input{path, std::ios::binary};
+  input.read(
+      reinterpret_cast<char*>(encoded.data()),
+      static_cast<std::streamsize>(encoded.size()));
+  if (!input.good()) {
+    throw std::runtime_error("Cannot read TIFF output to add metadata");
+  }
+  input.close();
+  encoded = embedExif(ImageFormat::tiff, std::move(encoded), telemetry);
+  std::ofstream output{path, std::ios::binary | std::ios::trunc};
+  output.write(
+      reinterpret_cast<const char*>(encoded.data()),
+      static_cast<std::streamsize>(encoded.size()));
+  output.close();
+  if (!output.good()) {
+    throw std::runtime_error("Cannot write TIFF metadata");
+  }
+}
+
 }  // namespace
 
 ImageFileWriter::ImageFileWriter(
@@ -64,7 +90,8 @@ ImageFileWriter::ImageFileWriter(
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
     const cv::Mat& frame_bgr,
-    std::optional<HdrColor> hdr) const {
+    std::optional<HdrColor> hdr,
+    const FrameTelemetry* telemetry) const {
   if (isHdrFormat(format_) && (!hdr || frame_bgr.type() != CV_16UC3)) {
     throw std::invalid_argument("HDR output requires a 16-bit frame with HDR color metadata");
   }
@@ -93,6 +120,9 @@ void ImageFileWriter::writeAtomically(
   AtomicOutputFile output_file{path};
   if (isTiff(format_)) {
     writeTiff(output_file.temporaryPath(), frame_bgr, isHdrFormat(format_) ? hdr : std::nullopt);
+    if (telemetry != nullptr) {
+      embedTiffTelemetry(output_file.temporaryPath(), *telemetry);
+    }
     output_file.publish();
     return;
   }
@@ -103,6 +133,9 @@ void ImageFileWriter::writeAtomically(
     }
     if (format_ == ImageFormat::png_hdr) {
       tagHdrPng(encoded, *hdr);
+    }
+    if (telemetry != nullptr) {
+      encoded = embedExif(format_, std::move(encoded), *telemetry);
     }
     std::ofstream output{output_file.temporaryPath(), std::ios::binary};
     output.write(

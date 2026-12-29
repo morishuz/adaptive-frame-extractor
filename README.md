@@ -26,6 +26,8 @@ for macOS 14+ on Apple Silicon (DMG), Windows x64 (ZIP) or Ubuntu 24.04 x64
 5. Choose JPEG, PNG, TIFF or MP4. The desktop app defaults to **8-bit SDR**.
    Use **Colour mode** to change bit depth and dynamic range. **Closest to source**
    marks the option that best preserves both in your chosen format.
+   Tick **Embed drone GPS metadata** to copy DJI telemetry into still images (see
+   [Drone metadata](#drone-metadata)).
 6. Click **Start extraction**.
 
 Higher adaptive presets select more frames as the camera moves. **Ultra High**
@@ -65,6 +67,44 @@ Each run saves `config.yaml`, `summary.txt`, `keyframes.csv` and a `keyframes/`
 folder. The CSV keeps source timestamps. For MP4 playback time in seconds,
 divide `keyframe_index` by 30.
 
+## Drone metadata
+
+DJI drones record timed telemetry for every video frame, in a `djmd` metadata
+track inside the video and/or in an `.SRT` subtitle file saved next to it
+(turn on **Video Subtitles** in the DJI app to get one). With **Embed drone
+GPS metadata** (GUI) or `--embed-metadata` (CLI), each saved image gets the
+telemetry sample closest to its frame, under the same names a DJI photo
+uses, so GIS and photogrammetry tools can read it like a photo from the
+drone. Only values the telemetry actually holds are written:
+
+| Written as | Value | From |
+| --- | --- | --- |
+| GPS Latitude, Longitude, Altitude, Status, Map Datum | Position and height above or below sea level | Track or SRT |
+| Date/Time Original, Create Date, Modify Date, Sub Sec Time Original | Capture time | Track (GPS time, UTC, also written as GPS date and time) or SRT (the drone's local clock, without a time zone) |
+| Make, Camera Model Name, Serial Number | Camera | Track (the SRT has the make only) |
+| Exposure Time, Shutter Speed Value, F Number, Aperture Value, ISO, Exposure Compensation, Focal Length In 35mm Format | Camera settings | SRT |
+| XMP `drone-dji` Absolute Altitude, Relative Altitude, White Balance CCT | Heights above sea level and above the take-off point, colour temperature | Altitudes from track or SRT, the rest from SRT |
+
+The **Source** setting (GUI), `--metadata-source` (CLI), or
+`output.drone_metadata_source` (config file) chooses where telemetry comes
+from:
+
+| Source | Reads |
+| --- | --- |
+| `auto` (default) | Both the video's metadata track and the SRT file with the same name in the same folder (`DJI_0001.MP4` → `DJI_0001.SRT`), combined: each track sample gets the values it lacks from the nearest SRT cue. Either one alone is used when the other is missing. |
+| `video` | Only the video's metadata track |
+| `srt` | Only the SRT file |
+
+To use an SRT file with a different name or location, click **Choose SRT...**
+(GUI) or pass `--metadata-srt FILE` (CLI).
+
+It works with JPEG, PNG (`eXIf` and `iTXt` chunks), and TIFF output, in SDR and
+HDR, and for manual **Extract** captures (which then add `_gps` to the file
+name). MP4 output does not carry it. Videos without telemetry are processed
+normally, with a warning, and no metadata is written. The track layouts follow those documented by
+[ExifTool](https://exiftool.org/); models that ExifTool does not yet
+describe are not recognised.
+
 ## Command-line interface
 
 Choose `jpg`, `png`, `png_hdr`, `tiff`, `tiff_hdr`, `mp4` or `mp4_hdr` with
@@ -72,6 +112,10 @@ Choose `jpg`, `png`, `png_hdr`, `tiff`, `tiff_hdr`, `mp4` or `mp4_hdr` with
 `--bit-depth` or `output.image_bit_depth` to `auto` (CLI default), `8` or `16`.
 The CLI's `auto` uses 16 bits for sources above 8 bits. Choose `--bit-depth 8`
 for the desktop default with `png` or `tiff`.
+
+Add `--embed-metadata` (or `output.embed_drone_metadata: true` in YAML) to embed
+drone metadata, or `--metadata-srt DJI_0001.SRT` to take it from a specific SRT
+file; see [Drone metadata](#drone-metadata).
 
 ```sh
 ./build/release/frame-extractor input.mov --output-dir output --format tiff --bit-depth auto

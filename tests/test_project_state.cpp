@@ -55,6 +55,9 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   saved.frame_interval = 10;
   saved.image_format = fe::ImageFormat::tiff;
   saved.image_bit_depth = fe::ImageDepth::eight;
+  saved.embed_drone_metadata = true;
+  saved.drone_metadata_source = fe::DroneMetadataSource::srt;
+  saved.drone_metadata_srt = "flight.srt";
   saved.group_keyframes_by_region = true;
   saved.playhead_seconds = 12.75;
   saved.regions = {{8.0, 10.0}, {2.0, 4.0}};
@@ -65,6 +68,9 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   CHECK(loaded.frame_interval == 10);
   CHECK(loaded.image_format == fe::ImageFormat::tiff);
   CHECK(loaded.image_bit_depth == fe::ImageDepth::eight);
+  CHECK(gui::configForProject(loaded, {}).output
+        == fe::OutputConfig{fe::ImageFormat::tiff, fe::ImageDepth::eight, true, fe::DroneMetadataSource::srt});
+  CHECK(gui::outputOptionsForProject(loaded).drone_metadata_srt == "flight.srt");
   CHECK(loaded.group_keyframes_by_region);
   CHECK(loaded.playhead_seconds == Catch::Approx(12.75));
   REQUIRE(loaded.regions.size() == 2U);

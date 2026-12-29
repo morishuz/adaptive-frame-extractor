@@ -7,6 +7,7 @@
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -98,6 +99,20 @@ RunOutputWriter::RunOutputWriter(
 
 RunOutputWriter::~RunOutputWriter() = default;
 
+std::optional<FrameTelemetry> RunOutputWriter::telemetryFor(const SelectedFrame& selected) const {
+  if (!options_.drone_telemetry) {
+    return std::nullopt;
+  }
+  const auto seconds = selected.ptsSeconds();
+  const auto* sample = seconds
+      ? options_.drone_telemetry->nearest(*seconds)
+      : options_.drone_telemetry->atIndex(selected.decoded_frame_index);
+  if (sample == nullptr || !sample->hasEmbeddableData()) {
+    return std::nullopt;
+  }
+  return *sample;
+}
+
 void RunOutputWriter::onDecodedFrameSelected(
     const SelectedFrame& selected, const DecodedFrame& frame) {
   if (!isHdrFormat(output_.image_format)) {
@@ -113,7 +128,7 @@ void RunOutputWriter::onDecodedFrameSelected(
   } else {
     const auto path = paths_.run_dir / detail::keyframeRelativePath(
         selected, output_.image_format, options_.group_keyframes_by_region);
-    image_writer_->enqueue(path, frame.hdrBgr16(), frame.hdrColor());
+    image_writer_->enqueue(path, frame.hdrBgr16(), frame.hdrColor(), telemetryFor(selected));
   }
   ++enqueued_frames_;
 }
@@ -135,7 +150,7 @@ void RunOutputWriter::onFrameSelected(
   } else {
     const auto image_path = paths_.run_dir / detail::keyframeRelativePath(
         selected, output_.image_format, options_.group_keyframes_by_region);
-    image_writer_->enqueue(image_path, frame_bgr);
+    image_writer_->enqueue(image_path, frame_bgr, {}, telemetryFor(selected));
   }
   ++enqueued_frames_;
 }
