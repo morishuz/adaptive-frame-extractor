@@ -2,6 +2,7 @@
 #include "platform.hpp"
 
 #include "frame_extractor/detail/image_writer.hpp"
+#include "frame_extractor/render.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -108,7 +109,11 @@ std::filesystem::path outputPath(
              << std::max<std::int64_t>(0, frame.decoded_frame_index);
   }
   if (isHdrFormat(image_format)) filename << "_hdr";
-  else if (high_depth) filename << "_16bit";
+  else {
+    // Keep older untagged gamma-2.4 captures untouched and out of the reuse path.
+    if (frame.hdrColor()) filename << "_srgb";
+    if (high_depth) filename << "_16bit";
+  }
   filename << '.' << toString(withHdr(image_format, false));
   return directory / filename.str();
 }
@@ -247,17 +252,15 @@ class ManualFrameExporter::Impl {
 
       const OutputConfig output{image_format, depth};
       output.validate();
-      const bool high_depth = output.use16Bit(source->info().source_bit_depth);
+      const bool high_depth = output.use16Bit(selected->source_bit_depth);
       const auto output_path = outputPath(
           frame_directory, *selected, image_format, high_depth);
       const bool already_exists = existingRegularFile(output_path);
 
       if (!already_exists) {
+        const auto image = renderStill(*selected, output);
         detail::ImageFileWriter{image_format}.writeAtomically(
-            output_path,
-            isHdrFormat(image_format) ? selected->hdrBgr16()
-                : high_depth ? selected->sdrBgr16() : selected->fullBgr(),
-            selected->hdrColor());
+            output_path, image.bgr, image.source_hdr);
       }
 
       result = ManualFrameExportSnapshot{

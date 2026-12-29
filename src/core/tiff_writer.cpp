@@ -1,5 +1,6 @@
 #include "tiff_writer.hpp"
 #include "hdr.hpp"
+#include "icc_profile.hpp"
 
 #include <lcms2.h>
 #include <tiffio.h>
@@ -37,26 +38,21 @@ std::vector<unsigned char> hdrProfile(HdrColor color) {
       cmsBuildTabulatedToneCurve16(nullptr, 4097, samples.data()), cmsFreeToneCurve};
   if (!curve) throw std::runtime_error("Cannot create TIFF transfer curve");
   cmsToneCurve* curves[]{curve.get(), curve.get(), curve.get()};
-  std::unique_ptr<void, decltype(&cmsCloseProfile)> profile{
+  IccProfile profile{
       cmsCreateRGBProfile(&white, &primaries, curves), cmsCloseProfile};
   if (!profile) throw std::runtime_error("Cannot create TIFF color profile");
   cmsSetProfileVersion(profile.get(), 4.4);
   const cmsVideoSignalType signal{color.primaries, color.transfer, 0, 1};
-  cmsUInt32Number length{};
-  if (!cmsWriteTag(profile.get(), cmsSigcicpTag, &signal)
-      || !cmsSaveProfileToMem(profile.get(), nullptr, &length)) {
+  if (!cmsWriteTag(profile.get(), cmsSigcicpTag, &signal)) {
     throw std::runtime_error("Cannot tag HDR TIFF");
   }
-  std::vector<unsigned char> bytes(length);
-  if (!cmsSaveProfileToMem(profile.get(), bytes.data(), &length)) {
-    throw std::runtime_error("Cannot serialize TIFF color profile");
-  }
-  return bytes;
+  return serializeProfile(profile.get());
 }
 
 }  // namespace
 
-void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr, std::optional<HdrColor> hdr) {
+void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr,
+               ImageFormat format, std::optional<HdrColor> source_hdr) {
 #ifdef _WIN32
   TIFF* handle = TIFFOpenW(path.c_str(), "w");
 #else
@@ -76,8 +72,8 @@ void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr, std::optio
   set(TIFFTAG_COMPRESSION, COMPRESSION_LZW);
   set(TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
   set(TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(handle, 0));
-  if (hdr) {
-    auto profile = hdrProfile(*hdr);
+  if (source_hdr) {
+    const auto& profile = isHdrFormat(format) ? hdrProfile(*source_hdr) : srgbProfile();
     set(TIFFTAG_ICCPROFILE, static_cast<std::uint32_t>(profile.size()), profile.data());
   }
   cv::Mat row;

@@ -15,6 +15,8 @@ namespace frame_extractor::detail {
 
 [[nodiscard]] const std::vector<float>& linearTable(HdrColor color);
 
-[[nodiscard]] cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth);
+enum class ToneMapTarget { srgb8, srgb16, bt709Video };
+
+[[nodiscard]] cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, ToneMapTarget target);
 
 }  // namespace frame_extractor::detail

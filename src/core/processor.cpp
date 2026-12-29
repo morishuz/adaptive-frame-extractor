@@ -315,33 +315,13 @@ ProcessingResult processFrames(
     if (frame_preview_sink == nullptr || !segment) {
       return;
     }
-    const auto requested_size = frame_preview_sink->requestedFrameSize(analyzed);
-    if (!requested_size) {
-      return;
-    }
     const auto started = Clock::now();
-    cv::Mat bounded_preview;
-    const cv::Mat* preview_bgr = nullptr;
-    if (requested_size->width > 0 && requested_size->height > 0) {
-      bounded_preview = segment->current_frame.previewBgr(
-          requested_size->width, requested_size->height);
-      preview_bgr = &bounded_preview;
-    } else {
-      preview_bgr = &segment->current_frame.fullBgr();
-    }
-    const int width = fixed_selection
-        ? preview_bgr->cols
-        : segment->previous_gray.cols;
-    const int height = fixed_selection
-        ? preview_bgr->rows
-        : segment->previous_gray.rows;
     frame_preview_sink->onFrameAnalyzed(
         analyzed,
-        *preview_bgr,
+        segment->current_frame,
         segment->tracking,
         segment->diagnostics,
-        width,
-        height);
+        segment->previous_gray.size());
     result.timings.preview_sink_seconds += elapsedSeconds(started);
   };
 
@@ -448,13 +428,6 @@ ProcessingResult processFrames(
         segment->region_index};
 
     emit(observer, analyzed);
-    if (segment->current_trigger.triggered && selected_frame_sink != nullptr
-        && !isHdrFormat(config.output.image_format)
-        && !config.output.use16Bit(source.info().source_bit_depth)) {
-      const auto started = Clock::now();
-      (void)segment->current_frame.fullBgr();
-      result.timings.keyframe_sink_seconds += elapsedSeconds(started);
-    }
     publishPreview(analyzed);
 
     if (segment->current_trigger.triggered) {

@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,8 +71,6 @@ struct DecodedFrame {
   Rational time_base{};
   FrameDecodeTimings timings{};
   cv::Mat analysis_gray{};
-  std::function<cv::Mat()> render_bgr{};
-  std::function<cv::Mat(int, int)> render_preview_bgr{};
   // Retain original samples for high precision exports independently of previews.
   std::shared_ptr<const AVFrame> original_frame{};
   int rotation_degrees{};
@@ -85,7 +82,6 @@ struct DecodedFrame {
 
   [[nodiscard]] std::optional<double> ptsSeconds() const;
   [[nodiscard]] const cv::Mat& fullBgr() const;
-  [[nodiscard]] cv::Mat previewBgr(int maximum_width, int maximum_height) const;
 };
 
 [[nodiscard]] double relativeTimestampSeconds(

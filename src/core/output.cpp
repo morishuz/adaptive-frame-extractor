@@ -1,4 +1,5 @@
 #include "frame_extractor/output.hpp"
+#include "frame_extractor/render.hpp"
 
 #include "async_image_writer.hpp"
 #include "run_files.hpp"
@@ -100,20 +101,18 @@ RunOutputWriter::~RunOutputWriter() = default;
 
 void RunOutputWriter::onDecodedFrameSelected(
     const SelectedFrame& selected, const DecodedFrame& frame) {
-  if (!isHdrFormat(output_.image_format)) {
-    onFrameSelected(selected, output_.use16Bit(frame.source_bit_depth)
-        ? frame.sdrBgr16() : frame.fullBgr());
-    return;
-  }
   if (selected.keyframe_index != enqueued_frames_) {
     throw std::runtime_error("keyframes must be written in sequential index order");
   }
-  if (video_writer_) {
-    video_writer_->appendHdr(frame);
-  } else {
+  if (image_writer_) {
+    const auto image = renderStill(frame, output_);
     const auto path = paths_.run_dir / detail::keyframeRelativePath(
         selected, output_.image_format, options_.group_keyframes_by_region);
-    image_writer_->enqueue(path, frame.hdrBgr16(), frame.hdrColor());
+    image_writer_->enqueue(path, image.bgr, image.source_hdr);
+  } else if (isHdrFormat(output_.image_format)) {
+    video_writer_->appendHdr(frame);
+  } else {
+    video_writer_->appendSdr(renderSdrVideo(frame));
   }
   ++enqueued_frames_;
 }
@@ -121,23 +120,13 @@ void RunOutputWriter::onDecodedFrameSelected(
 void RunOutputWriter::onFrameSelected(
     const SelectedFrame& selected,
     const cv::Mat& frame_bgr) {
-  if (selected.keyframe_index != enqueued_frames_) {
-    throw std::runtime_error("keyframes must be written in sequential index order");
-  }
   if (frame_bgr.empty()) {
     throw std::invalid_argument("selected keyframe image must not be empty");
   }
   if (isHdrFormat(output_.image_format)) {
     throw std::invalid_argument("HDR export requires the original HLG or PQ frame");
   }
-  if (video_writer_) {
-    video_writer_->appendSdr(frame_bgr);
-  } else {
-    const auto image_path = paths_.run_dir / detail::keyframeRelativePath(
-        selected, output_.image_format, options_.group_keyframes_by_region);
-    image_writer_->enqueue(image_path, frame_bgr);
-  }
-  ++enqueued_frames_;
+  onDecodedFrameSelected(selected, DecodedFrame{.bgr = frame_bgr});
 }
 
 std::chrono::duration<double> RunOutputWriter::finalize(

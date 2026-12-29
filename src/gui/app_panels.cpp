@@ -199,7 +199,9 @@ ControlSidebarResult drawControlSidebar(
   if (view.hdr_input) {
     ImGui::SetItemTooltip("%s", hdr
         ? "Keeps the original transfer and primaries. Use an HDR-aware viewer."
-        : "Hable tone mapping converts HDR to BT.709 SDR for standard displays.");
+        : isVideoFormat(project.image_format)
+            ? "Hable tone mapping converts HDR to BT.709 SDR video."
+            : "Hable tone mapping converts HDR to sRGB for previews and SDR stills.");
   }
   ImGui::EndDisabled();
   ImGui::Spacing();

@@ -11,6 +11,7 @@
 
 extern "C" {
 #include <libavformat/avformat.h>
+#include <libavutil/intreadwrite.h>
 #include <libavutil/pixdesc.h>
 }
 
@@ -39,6 +40,20 @@ std::string readText(const std::filesystem::path& path) {
   std::ifstream input{path, std::ios::binary};
   REQUIRE(input.good());
   return {std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+}
+
+void checkSrgbProfile(const void* data, std::uint32_t size) {
+  std::unique_ptr<void, decltype(&cmsCloseProfile)> profile{
+      cmsOpenProfileFromMem(data, size), cmsCloseProfile};
+  REQUIRE(profile);
+  CHECK(cmsGetColorSpace(profile.get()) == cmsSigRgbData);
+  CHECK_FALSE(cmsIsTag(profile.get(), cmsSigcicpTag));
+  for (auto tag : {cmsSigRedTRCTag, cmsSigGreenTRCTag, cmsSigBlueTRCTag}) {
+    const auto* curve = static_cast<const cmsToneCurve*>(cmsReadTag(profile.get(), tag));
+    REQUIRE(curve);
+    CHECK(std::abs(cmsEvalToneCurveFloat(curve, 0.02F) - 0.001548F) < 0.0001F);
+    CHECK(std::abs(cmsEvalToneCurveFloat(curve, 0.5F) - 0.214041F) < 0.0001F);
+  }
 }
 
 }  // namespace
@@ -190,6 +205,7 @@ TEST_CASE("HDR PNGs preserve the samples and declare full-range RGB HLG or PQ") 
     const auto tag = png.find("cICP");
     REQUIRE(tag != std::string::npos);
     CHECK(tag < png.find("IDAT"));
+    CHECK(png.find("sRGB") == std::string::npos);
     CHECK(png.substr(tag + 4, 4) == std::string(hlg ? "\x09\x12\0\1" : "\x09\x10\0\1", 4));
     auto saved = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
     REQUIRE(saved.type() == CV_16UC3);
@@ -248,6 +264,10 @@ TEST_CASE("MP4 concatenates keyframes at 30 fps with one manifest row per source
         REQUIRE(frame->ptsSeconds());
         CHECK(std::abs(*frame->ptsSeconds() - i / 30.0) < 0.00001);
         const int level = frame->fullBgr().at<cv::Vec3b>(48, 32)[1];
+        if (!hdr && i == 1) {
+          // The HLG gray patch is 65 for BT.709 video and 54 for an sRGB still.
+          CHECK(std::abs(level - 65) <= 5);
+        }
         CHECK(level > previous);
         previous = level;
       }
@@ -270,7 +290,44 @@ TEST_CASE("HDR output modes reject SDR input before creating a run") {
   }
 }
 
-TEST_CASE("PNG and LZW TIFF keep identical RGB samples and HDR identifiers") {
+TEST_CASE("JPEG embeds an sRGB ICC profile only for tone-mapped HDR sources") {
+  for (const auto* name : {"smpte2084.mkv", "arib-std-b67.mkv", "cfr_h264.mp4"}) {
+    CAPTURE(name);
+    const MaterializedFixture fixture{name};
+    const auto output = uniqueOutputDirectory("jpeg_colour");
+    fe::ProcessOptions options;
+    options.max_frames = 2;
+    options.fixed_frame_interval = 1;
+    fe::Config config;
+    config.output.image_format = fe::ImageFormat::jpg;
+    const auto run = fe::runExtraction({fixture.path(), output, config, options, {}});
+    INFO(run.error);
+    REQUIRE(run.outputs_finalized);
+    REQUIRE(run.output_paths);
+    const auto path = run.output_paths->keyframe_dir / "keyframe_0001_000001.jpg";
+    const auto jpg = readText(path);
+    const auto tag = jpg.find("ICC_PROFILE");
+    if (std::string_view{name} == "cfr_h264.mp4") {
+      CHECK(tag == std::string::npos);
+    } else {
+      REQUIRE(tag != std::string::npos);
+      REQUIRE(tag >= 4);
+      CHECK(jpg.substr(tag - 4, 2) == "\xff\xe2");
+      CHECK(jpg.substr(tag, 14) == std::string("ICC_PROFILE\0\1\1", 14));
+      const auto length = AV_RB16(jpg.data() + tag - 2);
+      REQUIRE(length > 16);
+      REQUIRE(tag - 2 + length <= jpg.size());
+      checkSrgbProfile(jpg.data() + tag + 14, length - 16U);
+      const auto image = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+      REQUIRE(image.type() == CV_8UC3);
+      const int gray = image.at<cv::Vec3b>(48, 32)[0];
+      CHECK(std::abs(gray - (std::string_view{name} == "smpte2084.mkv" ? 39 : 54)) <= 2);
+    }
+    std::filesystem::remove_all(output);
+  }
+}
+
+TEST_CASE("PNG and LZW TIFF keep identical samples and label only HDR and tone-mapped images") {
   for (const auto* name : {"planar_10bit_ffv1.mkv", "planar_12bit_ffv1.mkv",
                            "cfr_h264.mp4", "arib-std-b67.mkv", "smpte2084.mkv"}) {
     CAPTURE(name);
@@ -297,6 +354,22 @@ TEST_CASE("PNG and LZW TIFF keep identical RGB samples and HDR identifiers") {
         if (base == fe::ImageFormat::png) {
           png = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
           REQUIRE(png.type() == (sixteen ? CV_16UC3 : CV_8UC3));
+          const auto bytes = readText(path);
+          if (hdr && !preserve) {
+            // sRGB, perceptual intent, including the length and CRC directly after IHDR.
+            CHECK(bytes.substr(33, 13) == std::string("\0\0\0\1sRGB\0\xae\xce\x1c\xe9", 13));
+            CHECK(bytes.find("cICP") == std::string::npos);
+            CHECK(readText(run.output_paths->summary_path).find("Hable to sRGB") != std::string::npos);
+            if (sixteen) {
+              const double gray = png.at<cv::Vec3w>(4, 1)[0] / 65535.0;
+              const auto linear = std::pow((gray + 0.055) / 1.055, 2.4);
+              const bool pq = std::string_view{name} == "smpte2084.mkv";
+              CHECK(std::abs(linear - (pq ? 0.020 : 0.037)) < 0.001);
+              CHECK(png.at<cv::Vec3w>(4, 5)[0] < png.at<cv::Vec3w>(4, 2)[0]);
+            }
+          } else {
+            CHECK(bytes.find("sRGB") == std::string::npos);
+          }
         } else {
           std::unique_ptr<TIFF, decltype(&TIFFClose)> file{TIFFOpen(path.string().c_str(), "r"), TIFFClose};
           REQUIRE(file);
@@ -308,8 +381,10 @@ TEST_CASE("PNG and LZW TIFF keep identical RGB samples and HDR identifiers") {
           std::uint32_t size{};
           void* data{};
           const bool tagged = TIFFGetField(file.get(), TIFFTAG_ICCPROFILE, &size, &data) != 0;
-          REQUIRE(tagged == preserve);
-          if (tagged) {
+          REQUIRE(tagged == hdr);
+          if (tagged && !preserve) {
+            checkSrgbProfile(data, size);
+          } else if (preserve) {
             std::unique_ptr<void, decltype(&cmsCloseProfile)> profile{
                 cmsOpenProfileFromMem(data, size), cmsCloseProfile};
             REQUIRE(profile);

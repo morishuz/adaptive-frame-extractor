@@ -1,10 +1,14 @@
 #include "extraction_controller.hpp"
 #include "fixture_support.hpp"
+#include "manual_frame_exporter.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <opencv2/imgcodecs.hpp>
+
 #include <chrono>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -23,7 +27,7 @@ gui::RunSnapshot waitForTerminal(gui::ExtractionController& controller) {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds{10});
   }
-  FAIL("extraction controller did not finish before the test timeout");
+  throw std::runtime_error("extraction controller did not finish before the test timeout");
 }
 
 std::filesystem::path uniqueOutputDirectory(std::string_view label) {
@@ -55,6 +59,71 @@ TEST_CASE("extraction controller completes and publishes output") {
       std::filesystem::path{snapshot.run_directory} / "summary.txt"));
 
   controller.join();
+  std::filesystem::remove_all(output);
+}
+
+TEST_CASE("live preview and thumbnails match native-size HDR patches at both PNG depths") {
+  const MaterializedFixture fixture{"smpte2084.mkv"};
+  const auto output = uniqueOutputDirectory("srgb");
+  for (auto depth : {fe::ImageDepth::eight, fe::ImageDepth::sixteen}) {
+    gui::ExtractionController controller;
+    fe::Config config;
+    config.output = {fe::ImageFormat::png, depth};
+    fe::ProcessOptions options;
+    options.fixed_frame_interval = 1;
+    options.max_frames = 2;
+    REQUIRE(controller.start(fixture.path(), output, config, options, {}));
+    // Collect the last preview and both thumbnails in a single snapshot.
+    controller.join();
+    const auto snapshot = controller.takeSnapshot();
+    INFO(snapshot.error);
+    REQUIRE(snapshot.phase == gui::RunPhase::complete);
+    REQUIRE(snapshot.preview);
+    REQUIRE(snapshot.preview->decoded_frame_index == 1);
+    REQUIRE(snapshot.thumbnails.size() == 2);
+    const auto path = std::filesystem::path{snapshot.run_directory}
+        / "keyframes" / "keyframe_0001_000001.png";
+    auto image = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+    const bool sixteen = depth == fe::ImageDepth::sixteen;
+    REQUIRE(image.type() == (sixteen ? CV_16UC3 : CV_8UC3));
+    gui::ManualFrameExporter manual;
+    REQUIRE(manual.start(fixture.path(), output, snapshot.preview->timestamp_seconds,
+                         fe::ImageFormat::png, depth));
+    manual.join();
+    const auto capture = manual.takeSnapshot();
+    REQUIRE(capture.phase == gui::ManualFrameExportPhase::complete);
+    const auto saved = cv::imread(capture.output_path.string(), cv::IMREAD_UNCHANGED);
+    REQUIRE(saved.type() == image.type());
+    CHECK(cv::norm(image, saved, cv::NORM_INF) == 0);
+    if (sixteen) image.convertTo(image, CV_8U, 1.0 / 257.0);
+    CHECK(cv::norm(image, snapshot.preview->bgr, cv::NORM_INF) <= (sixteen ? 1 : 0));
+    CHECK(cv::norm(image, snapshot.thumbnails.back().bgr, cv::NORM_INF) <= (sixteen ? 1 : 0));
+  }
+  std::filesystem::remove_all(output);
+}
+
+TEST_CASE("desktop extraction keeps previews small and saves the full source resolution") {
+  const MaterializedFixture fixture{"hd_h264.mp4"};
+  const auto output = uniqueOutputDirectory("preview_size");
+  gui::ExtractionController controller;
+  fe::Config config;
+  config.output.image_format = fe::ImageFormat::jpg;
+  fe::ProcessOptions options;
+  options.fixed_frame_interval = 1;
+  options.max_frames = 2;
+  REQUIRE(controller.start(fixture.path(), output, config, options, {}));
+  controller.join();
+  const auto snapshot = controller.takeSnapshot();
+  INFO(snapshot.error);
+  REQUIRE(snapshot.phase == gui::RunPhase::complete);
+  REQUIRE(snapshot.preview);
+  CHECK(snapshot.preview->bgr.size() == cv::Size{960, 540});
+  REQUIRE(snapshot.thumbnails.size() == 2);
+  CHECK(snapshot.thumbnails.back().bgr.size() == cv::Size{240, 135});
+  const auto path = std::filesystem::path{snapshot.run_directory}
+      / "keyframes" / "keyframe_0001_000001.jpg";
+  const auto image = cv::imread(path.string(), cv::IMREAD_UNCHANGED);
+  CHECK(image.size() == cv::Size{1920, 1080});
   std::filesystem::remove_all(output);
 }
 

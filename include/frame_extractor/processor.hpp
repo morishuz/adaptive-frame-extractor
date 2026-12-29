@@ -70,18 +70,13 @@ class SelectedFrameSink {
 class FramePreviewSink {
  public:
   virtual ~FramePreviewSink() = default;
-  [[nodiscard]] virtual std::optional<cv::Size> requestedFrameSize(
-      const FrameAnalyzedEvent& analyzed) {
-    (void)analyzed;
-    return cv::Size{};
-  }
+  // Called synchronously. The consumer decides when and how to render.
   virtual void onFrameAnalyzed(
       const FrameAnalyzedEvent& analyzed,
-      const cv::Mat& frame_bgr,
+      const DecodedFrame& frame,
       const TrackingState& tracking,
       const FlowStepDiagnostics& diagnostics,
-      int tracking_frame_width,
-      int tracking_frame_height) = 0;
+      cv::Size tracking_size) = 0;
 };
 
 struct ProcessingTimings {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 — Unreleased
+
+- Fixed lifted shadows in HDR-to-SDR stills and improved preview and scrubbing performance.
+
 ## 0.4.0 — 2026-12-28
 
 - Export lossless TIFFs and choose 8-bit or 16-bit SDR for PNG and TIFF. HLG and PQ footage can also be saved as 16-bit HDR stills.

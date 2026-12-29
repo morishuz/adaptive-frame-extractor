@@ -9,7 +9,7 @@ endif()
 
 project(
   frame_extractor_desktop
-  VERSION 0.4.0
+  VERSION 0.4.1
   DESCRIPTION "Native frame extractor processing core and desktop application"
   LANGUAGES CXX
 )
@@ -105,6 +105,7 @@ add_library(frame_extractor_core
   src/core/image_writer.cpp
   src/core/output.cpp
   src/core/processor.cpp
+  src/core/render.cpp
   src/core/run_files.cpp
   src/core/tiff_writer.cpp
   src/core/tracking.cpp
@@ -168,7 +169,6 @@ if(FRAME_EXTRACTOR_BUILD_GUI)
     src/gui/app_panels.cpp
     src/gui/app_preferences.cpp
     src/gui/extraction_controller.cpp
-    src/gui/image_utils.cpp
     src/gui/keyframe_strip.cpp
     src/gui/manual_frame_exporter.cpp
     src/gui/platform.cpp

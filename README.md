@@ -56,8 +56,11 @@ Changing the format resets the desktop selection to **8-bit SDR**. The app
 remembers your settings for each video. MP4 combines all regions into one
 silent 30 fps video. Manual captures use PNG when MP4 is selected.
 
-For HDR footage, previews and SDR exports use Hable tone mapping to BT.709. HDR exports
-retain the original transfer and primaries. Use a viewer that supports PNG
+For HDR footage, previews and SDR exports use Hable tone mapping. Previews
+and SDR stills use sRGB, while SDR video uses BT.709. Tone-mapped manual
+captures include `_srgb` in the filename.
+
+HDR exports retain the original transfer and primaries. Use a viewer that supports PNG
 cICP or TIFF ICC profiles with cICP. Some viewers show HDR TIFFs as SDR.
 Compatible Dolby Vision recordings retain the HLG base layer without dynamic metadata.
 

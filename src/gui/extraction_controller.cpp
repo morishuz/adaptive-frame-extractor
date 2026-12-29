@@ -1,9 +1,9 @@
 #include "extraction_controller.hpp"
-#include "image_utils.hpp"
 #include "platform.hpp"
 
 #include "frame_extractor/diagnostics.hpp"
 #include "frame_extractor/extraction_run.hpp"
+#include "frame_extractor/render.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -65,11 +65,11 @@ class GuiRunBridge final : public DiagnosticObserver,
   }
 
   void onDecodedFrameSelected(const SelectedFrame& selected, const DecodedFrame& frame) override {
-    onFrameSelected(selected, frame.previewBgr(240, 150));
+    onFrameSelected(selected, previewFor(selected.processed_index, frame));
   }
 
   void onFrameSelected(const SelectedFrame& selected, const cv::Mat& frame_bgr) override {
-    auto thumbnail = boundedCopy(frame_bgr, 240, 150);
+    auto thumbnail = resizeToFit(frame_bgr, {240, 150});
     std::lock_guard lock{state_.mutex};
     state_.snapshot.thumbnails.push_back(PendingThumbnail{
         std::move(thumbnail),
@@ -80,26 +80,18 @@ class GuiRunBridge final : public DiagnosticObserver,
         thumbnail_history_capacity);
   }
 
-  std::optional<cv::Size> requestedFrameSize(
-      const FrameAnalyzedEvent& analyzed) override {
-    const auto now = Clock::now();
-    if (!analyzed.trigger.triggered && last_preview_ != Clock::time_point{}
-        && now - last_preview_ < preview_interval) {
-      return std::nullopt;
-    }
-    last_preview_ = now;
-    return cv::Size{1280, 720};
-  }
-
   void onFrameAnalyzed(
       const FrameAnalyzedEvent& analyzed,
-      const cv::Mat& frame_bgr,
+      const DecodedFrame& frame,
       const TrackingState& tracking,
       const FlowStepDiagnostics& diagnostics,
-      int tracking_frame_width,
-      int tracking_frame_height) override {
+      cv::Size tracking_size) override {
+    if (!analyzed.trigger.triggered && last_preview_ != Clock::time_point{}
+        && Clock::now() - last_preview_ < preview_interval) {
+      return;
+    }
     std::vector<Point2f> normalized_points;
-    if (tracking_frame_width > 0 && tracking_frame_height > 0) {
+    if (!tracking_size.empty()) {
       const auto point_count = std::min({
           tracking.current_points.size(),
           tracking.alive_mask.size(),
@@ -110,12 +102,15 @@ class GuiRunBridge final : public DiagnosticObserver,
           continue;
         }
         normalized_points.push_back(Point2f{
-            tracking.current_points[index].x / static_cast<float>(tracking_frame_width),
-            tracking.current_points[index].y / static_cast<float>(tracking_frame_height)});
+            tracking.current_points[index].x / static_cast<float>(tracking_size.width),
+            tracking.current_points[index].y / static_cast<float>(tracking_size.height)});
       }
     }
 
-    auto preview = frame_bgr.clone();
+    auto preview = previewFor(analyzed.processed_index, frame);
+    // Start the interval after the render. Counting render time toward the
+    // interval can make slow machines render every frame during extraction.
+    last_preview_ = Clock::now();
     std::lock_guard lock{state_.mutex};
     state_.snapshot.preview = PendingImage{
         std::move(preview),
@@ -126,6 +121,18 @@ class GuiRunBridge final : public DiagnosticObserver,
   }
 
  private:
+  // The preview and thumbnail callbacks can arrive in either order.
+  // Share only the small display image, never a decoded frame.
+  const cv::Mat& previewFor(std::size_t index, const DecodedFrame& frame) {
+    if (preview_index_ != index) {
+      preview_ = renderPreview(frame).displayBgr();
+      preview_index_ = index;
+    }
+    return preview_;
+  }
+
+  std::optional<std::size_t> preview_index_;
+  cv::Mat preview_;
   SharedRunState& state_;
   bool collect_metrics_{};
   Clock::time_point last_preview_{};

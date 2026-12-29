@@ -1,9 +1,13 @@
 #include "video_scrubber.hpp"
+#include "manual_frame_exporter.hpp"
 #include "fixture_support.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <opencv2/imgcodecs.hpp>
+
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -19,6 +23,44 @@ namespace gui = frame_extractor::gui;
 using ScrubberFixture = frame_extractor::test::MaterializedFixture;
 
 namespace {
+
+// Simulate a long GOP with unequal frame intervals. Every seek has to
+// decode from the beginning, so unnecessary cache refills are observable.
+class CountingHdrSource final : public frame_extractor::FrameSource {
+ public:
+  CountingHdrSource(frame_extractor::DecodedFrame sample, std::atomic<int>& seeks)
+      : sample_{std::move(sample)}, seeks_{seeks} {
+    info_.average_frame_rate = {25, 1};
+    info_.time_base = {1, 1000};
+    info_.hdr_color = sample_.hdrColor();
+    info_.duration_seconds = 2.0;
+  }
+
+  const frame_extractor::VideoInfo& info() const override { return info_; }
+
+  static std::int64_t pts(std::int64_t index) { return 40 * index + 5 * (index % 2); }
+
+  std::optional<frame_extractor::DecodedFrame> read() override {
+    if (next_ >= 50) return std::nullopt;
+    auto frame = sample_;
+    frame.time_base = info_.time_base;
+    frame.pts = pts(next_);
+    frame.decoded_frame_index = next_++;
+    return frame;
+  }
+
+  bool seekToSeconds(double) override {
+    ++seeks_;
+    next_ = 0;
+    return true;
+  }
+
+ private:
+  frame_extractor::DecodedFrame sample_;
+  std::atomic<int>& seeks_;
+  frame_extractor::VideoInfo info_;
+  std::int64_t next_{};
+};
 
 struct ControlledScrubState {
   bool waitForSeekCount(std::size_t expected) {
@@ -211,6 +253,73 @@ gui::ScrubberSnapshot waitUntilIdle(gui::VideoScrubber& scrubber) {
 }
 
 }  // namespace
+
+TEST_CASE("scrubbing HLG and PQ footage matches the sRGB manual capture at the playhead") {
+  for (const auto* name : {"arib-std-b67.mkv", "smpte2084.mkv"}) {
+    CAPTURE(name);
+    const ScrubberFixture fixture{name};
+    gui::VideoScrubber scrubber;
+    scrubber.open(fixture.path());
+    REQUIRE(waitForFrame(scrubber).frame_index == 0);
+    scrubber.stepForward();
+    const auto preview = waitForFrame(scrubber);
+    REQUIRE(preview.frame_index == 1);
+    const auto output = fixture.path().string() + "_manual";
+    gui::ManualFrameExporter exporter;
+    REQUIRE(exporter.start(fixture.path(), output, preview.timestamp_seconds,
+                           frame_extractor::ImageFormat::png, frame_extractor::ImageDepth::eight));
+    exporter.join();
+    const auto saved = exporter.takeSnapshot();
+    INFO(saved.error);
+    REQUIRE(saved.phase == gui::ManualFrameExportPhase::complete);
+    CHECK(saved.output_path.filename().string().ends_with("_srgb.png"));
+    const auto image = cv::imread(saved.output_path.string(), cv::IMREAD_UNCHANGED);
+    REQUIRE(image.type() == CV_8UC3);
+    CHECK(cv::norm(preview.bgr, image, cv::NORM_INF) == 0);
+    scrubber.seek(0.4);
+    CHECK(waitForFrame(scrubber).timestamp_seconds == 0.4);
+    scrubber.stepBackward();
+    CHECK(cv::norm(waitForFrame(scrubber).bgr, image, cv::NORM_INF) == 0);
+    scrubber.seek(0.95);
+    CHECK(waitForFrame(scrubber).timestamp_seconds == 0.8);
+    // The short clip fits entirely in the preview cache.
+    for (int i = 3; i >= 0; --i) {
+      scrubber.stepBackward();
+      const auto back = waitForFrame(scrubber);
+      CHECK(std::abs(back.timestamp_seconds - i / 5.0) < 1e-6);
+      if (i == 1) CHECK(cv::norm(back.bgr, image, cv::NORM_INF) == 0);
+    }
+    std::filesystem::remove_all(output);
+  }
+}
+
+TEST_CASE("HDR scrubbing keeps 24 reduced frames and refills once across the boundary") {
+  const ScrubberFixture fixture{"arib-std-b67.mkv"};
+  frame_extractor::VideoDecoder decoder{fixture.path(), {.defer_full_bgr = true}};
+  const auto sample = decoder.read();
+  REQUIRE(sample);
+  REQUIRE(sample->hdrColor());
+  std::atomic<int> seeks{};
+  gui::VideoScrubber scrubber{[&](const auto&) {
+    return std::make_unique<CountingHdrSource>(*sample, seeks);
+  }};
+  scrubber.open(fixture.path(), 1.6);
+  REQUIRE(waitForFrame(scrubber).frame_index == 40);
+  for (int step = 1; step <= 35; ++step) {
+    CAPTURE(step);
+    scrubber.stepBackward();
+    const auto frame = waitForFrame(scrubber);
+    REQUIRE(frame.frame_index == 40 - step);
+    CHECK(std::llround(frame.timestamp_seconds * 1000) == CountingHdrSource::pts(40 - step));
+    CHECK(seeks.load() == (step < 24 ? 1 : 2));
+  }
+  // Cross the join between a refilled window and the decoder's next frame.
+  for (int index = 6; index <= 19; ++index) {
+    scrubber.stepForward();
+    CHECK(waitForFrame(scrubber).frame_index == index);
+  }
+  CHECK(seeks.load() == 2);
+}
 
 TEST_CASE("video scrubber steps backward and forward through cached presentation frames") {
   const ScrubberFixture fixture{"cfr_h264.mp4"};

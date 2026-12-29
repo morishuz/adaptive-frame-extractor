@@ -1,7 +1,9 @@
 #include "frame_extractor/decoder.hpp"
 #include "frame_extractor/processor.hpp"
+#include "frame_extractor/render.hpp"
 #include "fixture_support.hpp"
 #include "cuda_analysis.hpp"
+#include "hdr.hpp"
 #include "pixel_conversion.hpp"
 
 extern "C" {
@@ -288,7 +290,7 @@ TEST_CASE("libav decoder scales analysis and defers full BGR conversion") {
   CHECK(frame->analysis_gray.rows == 32);
   CHECK(frame->bgr.empty());
 
-  const auto preview = frame->previewBgr(40, 40);
+  const auto preview = fe::renderPreview(*frame, {40, 40}).displayBgr();
   CHECK(preview.type() == CV_8UC3);
   CHECK(preview.cols == 40);
   CHECK(preview.rows == 27);
@@ -456,7 +458,7 @@ TEST_CASE("decoder can defer color conversion without adaptive analysis") {
   CHECK(frame->analysis_gray.empty());
   CHECK(frame->bgr.empty());
 
-  const auto preview = frame->previewBgr(40, 40);
+  const auto preview = fe::renderPreview(*frame, {40, 40}).displayBgr();
   CHECK(preview.type() == CV_8UC3);
   CHECK(preview.cols == 40);
   CHECK(preview.rows == 27);
@@ -668,9 +670,57 @@ TEST_CASE("real decoder cancellation finalizes a longer run") {
   CHECK(result.selected_frames.back().selection_reason.ends_with("final"));
 }
 
-TEST_CASE("HLG and PQ previews use Hable while HDR export retains ten-bit detail") {
+TEST_CASE("Hable preserves the linear segment of sRGB near black") {
+  // A uniform PQ value of 8192/65535 maps to 0.002337 linear after Hable.
+  const cv::Mat gray(8, 8, CV_16UC3, cv::Scalar::all(8192));
+  const fe::HdrColor pq{AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084};
+  const auto eight = fe::detail::toneMapHable(gray, pq, fe::detail::ToneMapTarget::srgb8);
+  const auto sixteen = fe::detail::toneMapHable(gray, pq, fe::detail::ToneMapTarget::srgb16);
+  CHECK(eight.at<cv::Vec3b>(0, 0)[0] == 8);
+  CHECK(sixteen.at<cv::Vec3w>(0, 0)[0] == Approx(1979).margin(2));
+}
+
+TEST_CASE("bounded HDR previews retain only small source pixels and leave exports untouched") {
+  for (const auto* name : {"arib-std-b67.mkv", "smpte2084.mkv"}) {
+    const MaterializedFixture fixture{name};
+    fe::VideoDecoder decoder{fixture.path(), {.defer_full_bgr = true}};
+    auto frame = decoder.read();
+    REQUIRE(frame);
+    const std::weak_ptr<const AVFrame> original = frame->original_frame;
+    const auto preview = fe::renderPreview(*frame, {48, 32});
+    REQUIRE(preview.hdr == frame->hdrColor());
+    REQUIRE(preview.pixels.type() == CV_16UC3);
+    REQUIRE(preview.pixels.size() == cv::Size{48, 32});
+    CHECK(frame->bgr.empty());
+    const auto still = fe::renderStill(*frame, {fe::ImageFormat::jpg});
+    REQUIRE(still.bgr.size() == cv::Size{96, 64});
+    const auto again = fe::renderPreview(*frame, {48, 32});
+    CHECK(cv::norm(again.pixels, preview.pixels, cv::NORM_INF) == 0);
+    frame.reset();
+    CHECK(original.expired());
+    const auto display = preview.displayBgr();
+    REQUIRE(display.type() == CV_8UC3);
+    CHECK(cv::norm(display.at<cv::Vec3b>(12, 12),
+                   still.bgr.at<cv::Vec3b>(24, 24), cv::NORM_INF) <= 4);
+  }
+}
+
+TEST_CASE("previews respect display orientation, bounds and native size") {
+  const MaterializedFixture fixture{"rotated_h264.mov"};
+  fe::VideoDecoder decoder{fixture.path(), {.defer_full_bgr = true}};
+  const auto frame = decoder.read();
+  REQUIRE(frame);
+  const auto preview = fe::renderPreview(*frame, {48, 48});
+  CHECK_FALSE(preview.hdr);
+  CHECK(preview.displayBgr().size() == cv::Size{32, 48});
+  CHECK(fe::renderPreview(*frame).displayBgr().size() == cv::Size{64, 96});
+  CHECK_THROWS_AS(fe::renderPreview(*frame, {0, 48}), std::invalid_argument);
+  CHECK(frame->bgr.empty());
+}
+
+TEST_CASE("HLG and PQ previews match sRGB stills while video and HDR retain their encodings") {
   // Reference patches from zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,
-  // tonemap=hable:peak=10:desat=0,zscale=t=bt709,format=gbrp.
+  // tonemap=hable:peak=10:desat=0,zscale=t=iec61966-2-1 (or bt709 for video),format=gbrp.
   for (const bool hlg : {true, false}) {
     const MaterializedFixture fixture{hlg ? "arib-std-b67.mkv" : "smpte2084.mkv"};
     CAPTURE(hlg);
@@ -682,17 +732,28 @@ TEST_CASE("HLG and PQ previews use Hable while HDR export retains ten-bit detail
     CHECK(decoder.info().hdr_color->transfer == (hlg ? 18 : 16));
     CHECK(frame->analysis_gray.type() == CV_8UC1);
     CHECK(frame->bgr.empty());
-    const auto preview = frame->previewBgr(48, 32);
+    const auto preview = fe::renderPreview(*frame, {48, 32}).displayBgr();
     CHECK(preview.type() == CV_8UC3);
     CHECK(preview.size() == cv::Size{48, 32});
+    const auto odd_preview = fe::renderPreview(*frame, {40, 30}).displayBgr();
+    const auto native_preview = fe::renderPreview(*frame).displayBgr();
     CHECK(frame->bgr.empty());
 
     const auto& sdr = frame->fullBgr();
     REQUIRE(sdr.type() == CV_8UC3);
-    CHECK(static_cast<int>(sdr.at<cv::Vec3b>(4, 2)[0]) == Approx(hlg ? 124 : 153).margin(2));
-    const cv::Vec3b patch = hlg ? cv::Vec3b{75, 76, 197} : cv::Vec3b{40, 0, 254};
+    CHECK(cv::norm(native_preview, sdr, cv::NORM_INF) == 0);
+    CHECK(odd_preview.size() == cv::Size{40, 27});
+    CHECK(sdr.at<cv::Vec3b>(4, 1)[0] == Approx(hlg ? 54 : 39).margin(1));
+    CHECK(sdr.at<cv::Vec3b>(4, 2)[0] == Approx(hlg ? 117 : 147).margin(2));
+    const cv::Vec3b patch = hlg ? cv::Vec3b{65, 66, 194} : cv::Vec3b{28, 0, 254};
     CHECK(cv::norm(sdr.at<cv::Vec3b>(24, 24), patch, cv::NORM_INF) <= 4);
     CHECK(cv::norm(preview.at<cv::Vec3b>(12, 12), patch, cv::NORM_INF) <= 4);
+
+    const auto video = fe::renderSdrVideo(*frame);
+    CHECK(video.at<cv::Vec3b>(4, 1)[0] == Approx(hlg ? 65 : 50).margin(1));
+    CHECK(video.at<cv::Vec3b>(4, 2)[0] == Approx(hlg ? 124 : 153).margin(2));
+    const cv::Vec3b video_patch = hlg ? cv::Vec3b{75, 76, 197} : cv::Vec3b{40, 0, 254};
+    CHECK(cv::norm(video.at<cv::Vec3b>(24, 24), video_patch, cv::NORM_INF) <= 4);
 
     const auto hdr = frame->hdrBgr16();
     REQUIRE(hdr.type() == CV_16UC3);

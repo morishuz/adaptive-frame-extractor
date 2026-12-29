@@ -1,5 +1,8 @@
 #include "frame_extractor/processor.hpp"
 
+#include "frame_extractor/render.hpp"
+#include "fixture_support.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
@@ -145,17 +148,17 @@ class RecordingPreviewSink final : public fe::FramePreviewSink {
  public:
   void onFrameAnalyzed(
       const fe::FrameAnalyzedEvent& analyzed,
-      const cv::Mat& frame_bgr,
+      const fe::DecodedFrame& frame,
       const fe::TrackingState& tracking,
       const fe::FlowStepDiagnostics& diagnostics,
-      int tracking_frame_width,
-      int tracking_frame_height) override {
+      cv::Size tracking_size) override {
+    const auto& frame_bgr = frame.fullBgr();
     processed_indices.push_back(analyzed.processed_index);
     decoded_indices.push_back(analyzed.scores.frame_index);
     first_pixels.push_back(frame_bgr.at<cv::Vec3b>(0, 0));
     tracking_point_counts.push_back(tracking.current_points.size());
     diagnostics_point_counts.push_back(diagnostics.in_bounds_mask.size());
-    tracking_sizes.emplace_back(tracking_frame_width, tracking_frame_height);
+    tracking_sizes.emplace_back(tracking_size.width, tracking_size.height);
   }
 
   std::vector<std::size_t> processed_indices;
@@ -166,74 +169,26 @@ class RecordingPreviewSink final : public fe::FramePreviewSink {
   std::vector<std::pair<int, int>> tracking_sizes;
 };
 
-class DeferredFrameSource final : public fe::FrameSource {
+class RenderProbe final : public fe::SelectedFrameSink, public fe::FramePreviewSink {
  public:
-  explicit DeferredFrameSource(std::size_t frame_count) : frame_count_{frame_count} {
-    info_.width = 64;
-    info_.height = 48;
-    info_.time_base = {1, 10};
-    info_.average_frame_rate = {10, 1};
-    info_.reported_frame_count = static_cast<std::int64_t>(frame_count);
-  }
-
-  const fe::VideoInfo& info() const override { return info_; }
-
-  std::optional<fe::DecodedFrame> read() override {
-    if (next_ >= frame_count_) {
-      return std::nullopt;
-    }
-    const auto index = next_++;
-    fe::DecodedFrame frame;
-    frame.decoded_frame_index = static_cast<std::int64_t>(index);
-    frame.pts = static_cast<std::int64_t>(index);
-    frame.time_base = info_.time_base;
-    frame.render_bgr = [this, index] {
-      ++full_render_count_;
-      return cv::Mat(
-          48, 64, CV_8UC3, cv::Scalar::all(static_cast<double>(index))).clone();
-    };
-    frame.render_preview_bgr = [this, index](int, int) {
-      ++preview_render_count_;
-      return cv::Mat(
-          24, 32, CV_8UC3, cv::Scalar::all(static_cast<double>(index))).clone();
-    };
-    return frame;
-  }
-
-  [[nodiscard]] std::size_t fullRenderCount() const { return full_render_count_; }
-  [[nodiscard]] std::size_t previewRenderCount() const { return preview_render_count_; }
-
- private:
-  fe::VideoInfo info_{};
-  std::size_t frame_count_{};
-  std::size_t next_{};
-  std::size_t full_render_count_{};
-  std::size_t preview_render_count_{};
-};
-
-class DiscardingSelectionSink final : public fe::SelectedFrameSink {
- public:
-  void onFrameSelected(const fe::SelectedFrame&, const cv::Mat&) override {}
-};
-
-class BoundedPreviewSink final : public fe::FramePreviewSink {
- public:
-  std::optional<cv::Size> requestedFrameSize(
-      const fe::FrameAnalyzedEvent&) override {
-    return cv::Size{32, 24};
+  void onFrameSelected(const fe::SelectedFrame&, const cv::Mat& image) override {
+    still_sizes.push_back(image.size());
   }
 
   void onFrameAnalyzed(
-      const fe::FrameAnalyzedEvent&,
-      const cv::Mat& frame_bgr,
+      const fe::FrameAnalyzedEvent& analyzed,
+      const fe::DecodedFrame& frame,
       const fe::TrackingState&,
       const fe::FlowStepDiagnostics&,
-      int,
-      int) override {
-    preview_sizes.push_back(frame_bgr.size());
+      cv::Size) override {
+    const auto preview = fe::renderPreview(frame, {48, 32});
+    preview_sizes.push_back(preview.displayBgr().size());
+    if (!frame.bgr.empty()) materialized.push_back(analyzed.processed_index);
   }
 
+  std::vector<cv::Size> still_sizes;
   std::vector<cv::Size> preview_sizes;
+  std::vector<std::size_t> materialized;
 };
 
 fe::Config testConfig() {
@@ -395,21 +350,23 @@ TEST_CASE("preview frames are delivered synchronously for every analyzed frame")
   CHECK(preview.tracking_sizes == std::vector<std::pair<int, int>>(4U, {64, 48}));
 }
 
-TEST_CASE("selected frames reuse materialized BGR for their bounded preview") {
-  DeferredFrameSource source{3};
-  DiscardingSelectionSink selection;
-  BoundedPreviewSink preview;
+TEST_CASE("frame selection leaves rendering to the preview and output consumers") {
+  const fe::test::MaterializedFixture fixture{"cfr_h264.mp4"};
+  fe::VideoDecoder source{fixture.path(), {.defer_full_bgr = true}};
+  RenderProbe probe;
   RecordingObserver observer;
   fe::ProcessOptions options;
+  options.max_frames = 3;
   options.fixed_frame_interval = 2U;
 
   const auto result = fe::processFrames(
-      source, testConfig(), options, &observer, nullptr, &selection, &preview);
+      source, testConfig(), options, &observer, nullptr, &probe, &probe);
 
   CHECK(result.trigger_count == 1U);
-  CHECK(source.fullRenderCount() == 2U);
-  CHECK(source.previewRenderCount() == 1U);
-  CHECK(preview.preview_sizes == std::vector<cv::Size>(3U, {32, 24}));
+  CHECK(probe.still_sizes == std::vector<cv::Size>(2U, {96, 64}));
+  CHECK(probe.preview_sizes == std::vector<cv::Size>(3U, {48, 32}));
+  // Only the initial selection is delivered before its preview.
+  CHECK(probe.materialized == std::vector<std::size_t>{0U});
 
   std::optional<std::size_t> analyzed_position;
   std::optional<std::size_t> selected_position;
@@ -426,6 +383,24 @@ TEST_CASE("selected frames reuse materialized BGR for their bounded preview") {
   REQUIRE(analyzed_position);
   REQUIRE(selected_position);
   CHECK(*analyzed_position < *selected_position);
+}
+
+TEST_CASE("HDR preview alone never materializes full-size pixels for any output format") {
+  const fe::test::MaterializedFixture fixture{"smpte2084.mkv"};
+  for (auto format : {fe::ImageFormat::jpg, fe::ImageFormat::png,
+                      fe::ImageFormat::mp4, fe::ImageFormat::tiff_hdr}) {
+    fe::VideoDecoder source{fixture.path(), {.defer_full_bgr = true}};
+    RenderProbe preview;
+    auto config = testConfig();
+    config.output.image_format = format;
+    fe::ProcessOptions options;
+    options.fixed_frame_interval = 2;
+    const auto result = fe::processFrames(
+        source, config, options, nullptr, nullptr, nullptr, &preview);
+    CHECK(result.selected_frames.size() == 3);
+    CHECK(preview.materialized.empty());
+    CHECK(preview.preview_sizes == std::vector<cv::Size>(5U, {48, 32}));
+  }
 }
 
 TEST_CASE("processor uses target-area analysis sizing without upscaling") {

@@ -367,7 +367,8 @@ std::string buildSummary(
   if (video_info.hdr_color) {
     summary.field("Source transfer", video_info.hdr_color->transfer == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "PQ");
     summary.field("HDR conversion", isHdrFormat(image_format)
-        ? "Preserved (no tone mapping)" : "Hable to BT.709 SDR");
+        ? "Preserved (no tone mapping)"
+        : isVideoFormat(image_format) ? "Hable to BT.709 SDR" : "Hable to sRGB");
   }
   if (isVideoFormat(image_format)) {
     summary.field("Video format", isHdrFormat(image_format)

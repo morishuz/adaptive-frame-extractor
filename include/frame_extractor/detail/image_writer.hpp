@@ -21,10 +21,12 @@ class ImageFileWriter final {
       ImageFormat format,
       ImageEncodingSettings settings = {});
 
+  // For an HDR source the format determines whether pixels preserve the
+  // original transfer or have already been tone mapped to sRGB.
   void writeAtomically(
       const std::filesystem::path& path,
       const cv::Mat& frame_bgr,
-      std::optional<HdrColor> hdr = {}) const;
+      std::optional<HdrColor> source_hdr = {}) const;
 
  private:
   ImageFormat format_;

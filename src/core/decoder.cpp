@@ -38,7 +38,7 @@ namespace {
 
 using detail::checkAv;
 using detail::convertNativeLumaWithOpenCv;
-using detail::convertToBgrOnce;
+using detail::BgrTarget;
 using Clock = std::chrono::steady_clock;
 
 double elapsedSeconds(Clock::time_point start) {
@@ -164,7 +164,9 @@ cv::Mat convertToBgr(
     cv::Size destination_size,
     int scaling_flags,
     SwsContext*& context,
-    bool preserve_hdr = false, bool high_depth = false) {
+    BgrTarget target = BgrTarget::sdr8) {
+  const bool high_depth = target == BgrTarget::sdr16;
+  const bool preserve_hdr = target == BgrTarget::hdr16;
   const auto hdr = detail::hdrColor(frame.color_trc, frame.color_primaries);
   if (preserve_hdr && !hdr) {
     throw std::runtime_error("HDR export requires HLG or PQ input");
@@ -230,7 +232,9 @@ cv::Mat convertToBgr(
   if (converted_rows != destination_size.height) {
     throw std::runtime_error("Video color conversion returned an incomplete frame");
   }
-  return hdr && !preserve_hdr ? detail::toneMapHable(bgr, *hdr, high_depth) : bgr;
+  if (!hdr || preserve_hdr) return bgr;
+  return detail::toneMapHable(bgr, *hdr,
+      high_depth ? detail::ToneMapTarget::srgb16 : detail::ToneMapTarget::srgb8);
 }
 
 cv::Mat convertToGray(
@@ -381,9 +385,7 @@ std::optional<cv::Mat> detail::convertNativeLumaWithOpenCv(
   return gray;
 }
 
-namespace {
-
-cv::Mat applyDisplayRotation(cv::Mat image, int rotation_degrees) {
+cv::Mat detail::applyDisplayRotation(cv::Mat image, int rotation_degrees) {
   if (rotation_degrees == 0) {
     return image;
   }
@@ -404,17 +406,15 @@ cv::Mat applyDisplayRotation(cv::Mat image, int rotation_degrees) {
   return oriented;
 }
 
-}  // namespace
-
 cv::Mat detail::convertToBgrOnce(
     const AVFrame& frame,
     cv::Size destination_size,
     int scaling_flags,
-    bool preserve_hdr, bool high_depth) {
+    BgrTarget target) {
   SwsContext* context = nullptr;
   try {
     auto bgr = convertToBgr(
-        frame, destination_size, scaling_flags, context, preserve_hdr, high_depth);
+        frame, destination_size, scaling_flags, context, target);
     sws_freeContext(context);
     return bgr;
   } catch (...) {
@@ -431,57 +431,6 @@ std::shared_ptr<AVFrame> cloneFrame(const AVFrame& frame) {
     throw std::bad_alloc{};
   }
   return std::shared_ptr<AVFrame>{cloned, [](AVFrame* value) { av_frame_free(&value); }};
-}
-
-std::function<cv::Mat()> fullBgrRenderer(
-    std::shared_ptr<AVFrame> frame,
-    int rotation_degrees) {
-  return [frame = std::move(frame), rotation_degrees] {
-    return applyDisplayRotation(
-        convertToBgrOnce(
-            *detail::softwareFrame(frame),
-            cv::Size{frame->width, frame->height},
-            SWS_BILINEAR),
-        rotation_degrees);
-  };
-}
-
-cv::Size boundedDisplaySize(
-    cv::Size source_size,
-    int maximum_width,
-    int maximum_height) {
-  if (maximum_width <= 0 || maximum_height <= 0) {
-    throw std::invalid_argument("preview dimensions must be positive");
-  }
-  const double scale = std::min({
-      1.0,
-      static_cast<double>(maximum_width) / source_size.width,
-      static_cast<double>(maximum_height) / source_size.height});
-  return {
-      std::max(1, static_cast<int>(std::lround(source_size.width * scale))),
-      std::max(1, static_cast<int>(std::lround(source_size.height * scale)))};
-}
-
-std::function<cv::Mat(int, int)> previewBgrRenderer(
-    std::shared_ptr<AVFrame> frame,
-    int rotation_degrees) {
-  return [frame = std::move(frame), rotation_degrees](
-             int maximum_width,
-             int maximum_height) {
-    const bool swaps_dimensions = rotation_degrees == 90 || rotation_degrees == 270;
-    const cv::Size display_size = swaps_dimensions
-        ? cv::Size{frame->height, frame->width}
-        : cv::Size{frame->width, frame->height};
-    cv::Size destination_size = boundedDisplaySize(
-        display_size, maximum_width, maximum_height);
-    if (swaps_dimensions) {
-      std::swap(destination_size.width, destination_size.height);
-    }
-
-    return applyDisplayRotation(
-        convertToBgrOnce(*detail::softwareFrame(frame), destination_size, SWS_AREA),
-        rotation_degrees);
-  };
 }
 
 AVPixelFormat selectHardwarePixelFormat(
@@ -1018,15 +967,13 @@ class VideoDecoder::Impl {
 
     const auto rotation_started = Clock::now();
     if (!converted.empty()) {
-      converted = applyDisplayRotation(
+      converted = detail::applyDisplayRotation(
           std::move(converted), info_.rotation_degrees);
     }
     const double rotation_seconds = elapsedSeconds(rotation_started);
 
     cv::Mat bgr;
     cv::Mat analysis_gray;
-    std::function<cv::Mat()> render_bgr;
-    std::function<cv::Mat(int, int)> render_preview_bgr;
     if (analysis_frame_size_) {
       analysis_gray = std::move(converted);
     } else if (!defer_full_bgr_) {
@@ -1034,12 +981,6 @@ class VideoDecoder::Impl {
     }
     auto retained_frame = defer_full_bgr_ || info_.hdr_color || info_.source_bit_depth > 8
         ? cloneFrame(frame) : nullptr;
-    if (defer_full_bgr_) {
-      render_bgr = fullBgrRenderer(retained_frame, info_.rotation_degrees);
-      render_preview_bgr = previewBgrRenderer(
-          retained_frame, info_.rotation_degrees);
-    }
-
     const std::int64_t raw_pts = frame.best_effort_timestamp;
     const auto pts = raw_pts == AV_NOPTS_VALUE
         ? std::optional<std::int64_t>{}
@@ -1057,8 +998,6 @@ class VideoDecoder::Impl {
             rotation_seconds,
             analysis_conversion_method},
         std::move(analysis_gray),
-        std::move(render_bgr),
-        std::move(render_preview_bgr),
         std::move(retained_frame),
         info_.rotation_degrees,
         info_.source_bit_depth};
@@ -1138,54 +1077,6 @@ std::optional<HdrColor> DecodedFrame::hdrColor() const {
   return original_frame
       ? detail::hdrColor(original_frame->color_trc, original_frame->color_primaries)
       : std::nullopt;
-}
-
-cv::Mat DecodedFrame::hdrBgr16() const {
-  if (!original_frame) {
-    throw std::runtime_error("HDR export requires HLG or PQ input");
-  }
-  return applyDisplayRotation(
-      convertToBgrOnce(*detail::softwareFrame(original_frame),
-                        {original_frame->width, original_frame->height}, SWS_BILINEAR, true),
-      rotation_degrees);
-}
-
-cv::Mat DecodedFrame::sdrBgr16() const {
-  if (!original_frame) {
-    cv::Mat expanded;
-    fullBgr().convertTo(expanded, CV_16U, 257.0);
-    return expanded;
-  }
-  return applyDisplayRotation(
-      convertToBgrOnce(*detail::softwareFrame(original_frame),
-                       {original_frame->width, original_frame->height}, SWS_BILINEAR, false, true),
-      rotation_degrees);
-}
-
-const cv::Mat& DecodedFrame::fullBgr() const {
-  if (bgr.empty() && render_bgr) {
-    bgr = render_bgr();
-  }
-  if (bgr.empty()) {
-    throw std::runtime_error("decoded frame has no full-resolution BGR representation");
-  }
-  return bgr;
-}
-
-cv::Mat DecodedFrame::previewBgr(int maximum_width, int maximum_height) const {
-  if (bgr.empty() && render_preview_bgr) {
-    return render_preview_bgr(maximum_width, maximum_height);
-  }
-
-  const auto& full = fullBgr();
-  const cv::Size target = boundedDisplaySize(
-      full.size(), maximum_width, maximum_height);
-  if (target == full.size()) {
-    return full;
-  }
-  cv::Mat preview;
-  cv::resize(full, preview, target, 0.0, 0.0, cv::INTER_AREA);
-  return preview;
 }
 
 double relativeTimestampSeconds(const DecodedFrame& frame, const VideoInfo& info) {

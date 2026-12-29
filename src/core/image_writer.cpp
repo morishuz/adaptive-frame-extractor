@@ -1,6 +1,7 @@
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
+#include "icc_profile.hpp"
 #include "tiff_writer.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -14,6 +15,7 @@ extern "C" {
 #include <array>
 #include <cctype>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -21,19 +23,44 @@ extern "C" {
 namespace frame_extractor::detail {
 namespace {
 
-// OpenCV encodes the 16-bit RGB samples losslessly but omits their transfer
-// function. PNG requires cICP before the first PLTE or IDAT chunk.
-void tagHdrPng(std::vector<unsigned char>& png, HdrColor color) {
+// OpenCV omits colour metadata. Both sRGB and cICP precede PLTE and IDAT.
+template <std::size_t N>
+void tagPng(std::vector<unsigned char>& png, int depth,
+            const std::array<unsigned char, N>& type_and_data) {
   constexpr int after_header = 8 + 12 + 13;  // signature and IHDR
-  if (png.size() < after_header || png[24] != 16 || png[25] != 2) {
-    throw std::runtime_error("Expected a 16-bit RGB PNG");
+  if (png.size() < after_header || png[24] != depth || png[25] != 2) {
+    throw std::runtime_error("Expected an RGB PNG at the requested bit depth");
   }
-  std::array<std::uint8_t, 16> chunk{
-      0, 0, 0, 4, 'c', 'I', 'C', 'P', color.primaries, color.transfer, 0, 1};
+  std::array<unsigned char, N + 8> chunk{};
+  AV_WB32(chunk.data(), N - 4);
+  std::copy(type_and_data.begin(), type_and_data.end(), chunk.begin() + 4);
   const auto crc = av_crc(
-      av_crc_get_table(AV_CRC_32_IEEE_LE), 0xffffffffU, chunk.data() + 4, 8);
-  AV_WB32(chunk.data() + 12, crc ^ 0xffffffffU);
+      av_crc_get_table(AV_CRC_32_IEEE_LE), 0xffffffffU, type_and_data.data(), N);
+  AV_WB32(chunk.data() + 4 + N, crc ^ 0xffffffffU);
   png.insert(png.begin() + after_header, chunk.begin(), chunk.end());
+}
+
+void tagSrgbJpeg(std::vector<unsigned char>& jpeg) {
+  if (jpeg.size() < 6 || AV_RB16(jpeg.data()) != 0xffd8) {
+    throw std::runtime_error("Expected a JPEG");
+  }
+  // Keep JFIF's APP0 first when present. The Little CMS sRGB profile fits
+  // in one APP2 segment (sequence number 1 of 1).
+  std::size_t offset = 2;
+  if (AV_RB16(jpeg.data() + 2) == 0xffe0) {
+    offset = 4U + AV_RB16(jpeg.data() + 4);
+    if (offset < 6 || offset > jpeg.size()) throw std::runtime_error("Invalid JPEG APP0");
+  }
+  const auto& profile = srgbProfile();
+  std::vector<unsigned char> segment{
+      0xff, 0xe2, 0, 0, 'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0, 1, 1};
+  const auto length = segment.size() - 2 + profile.size();
+  if (length > std::numeric_limits<std::uint16_t>::max()) {
+    throw std::runtime_error("sRGB profile too large for JPEG APP2");
+  }
+  AV_WB16(segment.data() + 2, static_cast<std::uint16_t>(length));
+  segment.insert(segment.end(), profile.begin(), profile.end());
+  jpeg.insert(jpeg.begin() + static_cast<std::ptrdiff_t>(offset), segment.begin(), segment.end());
 }
 
 bool extensionMatches(
@@ -64,8 +91,8 @@ ImageFileWriter::ImageFileWriter(
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
     const cv::Mat& frame_bgr,
-    std::optional<HdrColor> hdr) const {
-  if (isHdrFormat(format_) && (!hdr || frame_bgr.type() != CV_16UC3)) {
+    std::optional<HdrColor> source_hdr) const {
+  if (isHdrFormat(format_) && (!source_hdr || frame_bgr.type() != CV_16UC3)) {
     throw std::invalid_argument("HDR output requires a 16-bit frame with HDR color metadata");
   }
   if (isVideoFormat(format_) || path.empty() || !extensionMatches(path, format_)) {
@@ -92,7 +119,7 @@ void ImageFileWriter::writeAtomically(
   }
   AtomicOutputFile output_file{path};
   if (isTiff(format_)) {
-    writeTiff(output_file.temporaryPath(), frame_bgr, isHdrFormat(format_) ? hdr : std::nullopt);
+    writeTiff(output_file.temporaryPath(), frame_bgr, format_, source_hdr);
     output_file.publish();
     return;
   }
@@ -102,7 +129,12 @@ void ImageFileWriter::writeAtomically(
       throw std::runtime_error("encoder returned no output");
     }
     if (format_ == ImageFormat::png_hdr) {
-      tagHdrPng(encoded, *hdr);
+      tagPng<8>(encoded, 16, {'c', 'I', 'C', 'P', source_hdr->primaries, source_hdr->transfer, 0, 1});
+    } else if (source_hdr && format_ == ImageFormat::png) {
+      // Perceptual rendering intent.
+      tagPng<5>(encoded, frame_bgr.depth() == CV_16U ? 16 : 8, {'s', 'R', 'G', 'B', 0});
+    } else if (source_hdr && format_ == ImageFormat::jpg) {
+      tagSrgbJpeg(encoded);
     }
     std::ofstream output{output_file.temporaryPath(), std::ios::binary};
     output.write(

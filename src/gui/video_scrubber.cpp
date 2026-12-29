@@ -1,5 +1,7 @@
 #include "video_scrubber.hpp"
 
+#include "frame_extractor/render.hpp"
+
 #include <algorithm>
 #include <condition_variable>
 #include <cmath>
@@ -42,6 +44,53 @@ ScrubSourceFactory requireSourceFactory(ScrubSourceFactory source_factory) {
   }
   return source_factory;
 }
+
+// One contiguous window in presentation order. The decoder is positioned
+// immediately after its last entry, even when the playhead moves backwards.
+class PreviewCache {
+ public:
+  static constexpr std::size_t capacity = 24;
+
+  void clear() {
+    frames_.clear();
+    position_ = 0;
+  }
+  bool empty() const { return frames_.empty(); }
+  double timestamp() const { return frames_[position_].seconds; }
+
+  void append(const DecodedFrame& frame, const VideoInfo& info) {
+    auto preview = renderPreview(frame);
+    if (frames_.size() == capacity) frames_.pop_front();
+    frames_.push_back({std::move(preview), frame.decoded_frame_index,
+                       relativeTimestampSeconds(frame, info)});
+    position_ = frames_.size() - 1;
+  }
+
+  bool step(int direction) {
+    if (direction > 0) {
+      if (position_ + 1 >= frames_.size()) return false;
+      ++position_;
+    } else {
+      if (position_ == 0) return false;
+      --position_;
+    }
+    return true;
+  }
+
+  ScrubFrame current() const {
+    const auto& entry = frames_[position_];
+    return {entry.image.displayBgr(), entry.index, entry.seconds};
+  }
+
+ private:
+  struct Entry {
+    PreviewFrame image;
+    std::int64_t index;
+    double seconds;
+  };
+  std::deque<Entry> frames_;
+  std::size_t position_{};
+};
 
 }  // namespace
 
@@ -128,17 +177,14 @@ class VideoScrubber::Impl {
     source_.reset();
     active_generation_.reset();
     cache_.clear();
-    cache_position_ = 0U;
     auto source = source_factory_(request.input_video);
     if (!source) {
       throw std::runtime_error("Scrub source factory returned no source");
     }
-    if (!isCurrent(request)) {
-      return;
-    }
     source_ = std::move(source);
     active_generation_ = request.generation;
     publishVideoInfo(request, source_->info());
+    if (!isCurrent(request)) return;
     const double duration = source_->info().duration_seconds.value_or(
         request.initial_timestamp_seconds);
     const double target = std::clamp(
@@ -146,24 +192,8 @@ class VideoScrubber::Impl {
     if (target > 0.0) {
       (void)source_->seekToSeconds(target);
     }
-    if (!isCurrent(request)) {
-      return;
-    }
-    while (auto frame = source_->read()) {
-      if (!isCurrent(request)) {
-        return;
-      }
-      const double timestamp = relativeTimestampSeconds(*frame, source_->info());
-      appendDecoded(std::move(frame));
-      if (timestamp >= target - 1.0e-9) {
-        break;
-      }
-    }
-    if (!cache_.empty()) {
-      publishCurrent(request);
-    } else {
-      finishLoading(request);
-    }
+    readThrough(request, target);
+    publishCurrent(request);
   }
 
   void handle(const SeekRequest& request) {
@@ -179,25 +209,18 @@ class VideoScrubber::Impl {
     if (!source_->seekToSeconds(target)) {
       throw std::runtime_error("Video source does not support seeking");
     }
-    if (!isCurrent(request)) {
-      return;
-    }
+    readThrough(request, target);
+    publishCurrent(request);
+  }
+
+  template <typename RequestType>
+  void readThrough(const RequestType& request, double target) {
     cache_.clear();
-    cache_position_ = 0U;
-    while (auto frame = source_->read()) {
-      if (!isCurrent(request)) {
-        return;
-      }
-      const double timestamp = relativeTimestampSeconds(*frame, source_->info());
-      appendDecoded(std::move(frame));
-      if (timestamp >= target - 1.0e-9) {
-        break;
-      }
-    }
-    if (cache_.empty()) {
-      finishLoading(request);
-    } else {
-      publishCurrent(request);
+    while (isCurrent(request)) {
+      auto frame = source_->read();
+      if (!frame || !isCurrent(request)) return;
+      cache_.append(*frame, source_->info());
+      if (cache_.timestamp() >= target - 1.0e-9) return;
     }
   }
 
@@ -218,53 +241,24 @@ class VideoScrubber::Impl {
   }
 
   bool stepOnce(int direction, const StepRequest& request) {
+    if (cache_.step(direction)) return true;
     if (direction > 0) {
-      if (cache_position_ + 1U < cache_.size()) {
-        ++cache_position_;
-        return true;
-      }
-      return appendDecoded(source_->read());
-    }
-
-    if (cache_position_ > 0U) {
-      --cache_position_;
+      auto frame = source_->read();
+      if (!frame) return false;
+      cache_.append(*frame, source_->info());
       return true;
     }
 
-    const double current_time = cache_.front().timestamp_seconds;
-    if (current_time <= 1.0e-9) {
-      return false;
-    }
+    // FPS only estimates a seek starting point. Actual steps follow decoded
+    // presentation order, including when the frame intervals vary.
+    const double current_time = cache_.timestamp();
+    if (current_time <= 1.0e-9) return false;
     const double fps = source_->info().framesPerSecond().value_or(30.0);
-    const double lookback_seconds = std::max(
-        0.5,
-        static_cast<double>(preview_cache_capacity + 4U) / std::max(fps, 1.0));
-    if (!source_->seekToSeconds(std::max(0.0, current_time - lookback_seconds))) {
-      return false;
-    }
-    if (!isCurrent(request)) {
-      return false;
-    }
-    cache_.clear();
-    cache_position_ = 0U;
-    while (auto frame = source_->read()) {
-      if (!isCurrent(request)) {
-        return false;
-      }
-      const double time = relativeTimestampSeconds(*frame, source_->info());
-      appendDecoded(std::move(frame));
-      if (time >= current_time - 1.0e-9) {
-        break;
-      }
-    }
-    if (cache_.size() > 1U) {
-      cache_position_ = cache_.size() - 2U;
-      return true;
-    }
-    if (!cache_.empty()) {
-      cache_position_ = 0U;
-    }
-    return false;
+    const double lookback = std::max(
+        0.5, static_cast<double>(PreviewCache::capacity + 4U) / std::max(fps, 1.0));
+    if (!source_->seekToSeconds(std::max(0.0, current_time - lookback))) return false;
+    readThrough(request, current_time);
+    return !cache_.empty() && cache_.step(-1);
   }
 
   template <typename Navigation>
@@ -278,24 +272,13 @@ class VideoScrubber::Impl {
         pending_navigation_.clear();
       } else {
         request.navigation_revision = requested_navigation_revision_;
-        if constexpr (std::is_same_v<Navigation, StepRequest>) {
-          if (!pending_navigation_.empty()) {
-            if (auto* pending = std::get_if<StepRequest>(
-                    &pending_navigation_.back());
-                pending != nullptr
-                && pending->generation == request.generation
-                && pending->navigation_revision == request.navigation_revision) {
-              pending->delta = std::clamp(
-                  pending->delta + request.delta,
-                  -maximum_pending_step_delta,
-                  maximum_pending_step_delta);
-              snapshot_.loading = true;
-              snapshot_.frame.reset();
-              snapshot_.error.clear();
-              wake_.notify_one();
-              return;
-            }
-          }
+        // Opens and seeks clear the queue, so adjacent steps share a target.
+        if (!pending_navigation_.empty()
+            && std::holds_alternative<StepRequest>(pending_navigation_.back())) {
+          request.delta = std::clamp(
+              std::get<StepRequest>(pending_navigation_.back()).delta + request.delta,
+              -maximum_pending_step_delta, maximum_pending_step_delta);
+          pending_navigation_.pop_back();
         }
       }
       pending_navigation_.push_back(std::move(request));
@@ -309,12 +292,18 @@ class VideoScrubber::Impl {
   template <typename RequestType>
   [[nodiscard]] bool isCurrent(const RequestType& request) {
     std::lock_guard lock{mutex_};
+    // Opening must install the source, but a queued absolute seek can
+    // supersede decoding the restored playhead on that source.
+    if constexpr (std::is_same_v<RequestType, OpenRequest>) {
+      if (!pending_navigation_.empty()
+          && std::holds_alternative<SeekRequest>(pending_navigation_.front())) return false;
+    }
     return isCurrentLocked(request);
   }
 
   template <typename RequestType>
   [[nodiscard]] bool isCurrentLocked(const RequestType& request) const {
-    if (request.generation != requested_generation_) {
+    if (stopping_ || request.generation != requested_generation_) {
       return false;
     }
     if constexpr (std::is_same_v<RequestType, OpenRequest>) {
@@ -322,25 +311,6 @@ class VideoScrubber::Impl {
     } else {
       return request.navigation_revision == requested_navigation_revision_;
     }
-  }
-
-  bool appendDecoded(std::optional<DecodedFrame> frame) {
-    if (!frame) {
-      return false;
-    }
-    ScrubFrame preview{
-        frame->previewBgr(1280, 720),
-        frame->decoded_frame_index,
-        relativeTimestampSeconds(*frame, source_->info())};
-    if (cache_.size() == preview_cache_capacity) {
-      cache_.pop_front();
-      if (cache_position_ > 0U) {
-        --cache_position_;
-      }
-    }
-    cache_.push_back(std::move(preview));
-    cache_position_ = cache_.size() - 1U;
-    return true;
   }
 
   void publishVideoInfo(const OpenRequest& request, const VideoInfo& video_info) {
@@ -353,6 +323,12 @@ class VideoScrubber::Impl {
 
   template <typename RequestType>
   void publishCurrent(const RequestType& request) {
+    if (cache_.empty()) {
+      finishLoading(request);
+      return;
+    }
+    if (!isCurrent(request)) return;
+    auto current = cache_.current();
     std::lock_guard lock{mutex_};
     if (!isCurrentLocked(request)) {
       return;
@@ -364,7 +340,7 @@ class VideoScrubber::Impl {
       }
     }
     snapshot_.video_info = source_->info();
-    snapshot_.frame = cache_[cache_position_];
+    snapshot_.frame = std::move(current);
   }
 
   template <typename RequestType>
@@ -389,7 +365,6 @@ class VideoScrubber::Impl {
     snapshot_.error = error;
   }
 
-  static constexpr std::size_t preview_cache_capacity = 24U;
   static constexpr int maximum_pending_step_delta = 120;
   std::mutex mutex_;
   std::condition_variable wake_;
@@ -402,8 +377,7 @@ class VideoScrubber::Impl {
   ScrubberSnapshot snapshot_;
   ScrubSourceFactory source_factory_;
   std::unique_ptr<FrameSource> source_;
-  std::deque<ScrubFrame> cache_;
-  std::size_t cache_position_{};
+  PreviewCache cache_;
   std::thread worker_;
 };
 

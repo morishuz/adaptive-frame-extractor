@@ -115,7 +115,7 @@ float* plane(AVFrame& frame, int index, int y) {
 
 }  // namespace
 
-cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth) {
+cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, ToneMapTarget target) {
   const auto& linear = linearTable(color);
   const cv::Matx33f to709 = rgbToXyz(AVCOL_PRI_BT709).inv()
       * rgbToXyz(static_cast<AVColorPrimaries>(color.primaries));
@@ -146,14 +146,15 @@ cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth) {
 
   filterHable(*frame);
 
-  // BT.709 display encoding (inverse BT.1886 with an ideal black level).
-  const auto encodeRows = [&]<typename Sample>() {
-    const auto encode = [](float value) {
+  // sRGB and BT.709 share primaries. Apply the destination transfer curve
+  // directly to Hable's linear output, before quantizing to either bit depth.
+  const auto encodeRows = [&]<typename Sample>(auto transfer) {
+    const auto encode = [transfer](float value) {
       return cv::saturate_cast<Sample>(
           static_cast<float>(std::numeric_limits<Sample>::max())
-          * std::pow(std::clamp(value, 0.0F, 1.0F), 1.0F / 2.4F));
+          * transfer(std::clamp(value, 0.0F, 1.0F)));
     };
-    cv::Mat result(bgr16.size(), high_depth ? CV_16UC3 : CV_8UC3);
+    cv::Mat result(bgr16.size(), cv::traits::Type<cv::Vec<Sample, 3>>::value);
     cv::parallel_for_(cv::Range{0, frame->height}, [&](const cv::Range& rows) {
       for (int y = rows.start; y < rows.end; ++y) {
         auto* out = result.ptr<cv::Vec<Sample, 3>>(y);
@@ -167,7 +168,15 @@ cv::Mat toneMapHable(const cv::Mat& bgr16, HdrColor color, bool high_depth) {
     });
     return result;
   };
-  return high_depth ? encodeRows.operator()<std::uint16_t>() : encodeRows.operator()<std::uint8_t>();
+  if (target == ToneMapTarget::bt709Video) {
+    // Preserve the existing MP4 display encoding (inverse BT.1886, ideal black).
+    return encodeRows.operator()<std::uint8_t>([](float v) { return std::pow(v, 1.0F / 2.4F); });
+  }
+  const auto srgb = [](float v) {
+    return v <= 0.0031308F ? 12.92F * v : 1.055F * std::pow(v, 1.0F / 2.4F) - 0.055F;
+  };
+  return target == ToneMapTarget::srgb16 ? encodeRows.operator()<std::uint16_t>(srgb)
+                                         : encodeRows.operator()<std::uint8_t>(srgb);
 }
 
 }  // namespace frame_extractor::detail
