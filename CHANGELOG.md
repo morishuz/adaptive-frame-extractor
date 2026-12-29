@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Optionally include GPS, capture time and camera model in extracted stills. Thanks to [@notcooler](https://github.com/notcooler) for the original DJI support in [#14](https://github.com/morishuz/adaptive-frame-extractor/pull/14).
+- Use `--software-only` to disable hardware video decoding for a single CLI run.
 
 ## 0.4.1 — 2026-12-29
 

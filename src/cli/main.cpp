@@ -32,6 +32,7 @@ struct CliOptions {
   std::optional<fe::ImageFormat> format;
   std::optional<fe::ImageDepth> depth;
   bool embed_metadata{};
+  bool software_only{};
 };
 
 std::atomic<fe::CancellationToken*> active_token{nullptr};
@@ -74,7 +75,8 @@ void printUsage(std::ostream& output) {
       << "Extract motion-based keyframes with native libav decoding and OpenCV DIS flow.\n\n"
       << "Options:\n"
       << "  --config PATH           YAML configuration (built-in defaults when omitted)\n"
-      << "  --output-dir PATH       Base directory for keyframes, CSV, and summary\n"
+      << "  --output-dir PATH       Save results under PATH (omit for analysis only)\n"
+      << "  --software-only         Disable hardware video decoding for this run\n"
       << "  --bit-depth DEPTH       auto, 8 or 16 for PNG and TIFF (default auto)\n"
       << "  --format FORMAT         jpg, png, png_hdr, tiff, tiff_hdr, mp4, or mp4_hdr (HDR requires HLG/PQ)\n"
       << "  --embed-metadata        Include GPS, capture time and camera model in stills\n"
@@ -115,6 +117,8 @@ CliOptions parseArguments(int argc, char** argv) {
       options.config_path = requireValue(index, argc, argv, argument);
     } else if (argument == "--output-dir") {
       options.output_dir = requireValue(index, argc, argv, argument);
+    } else if (argument == "--software-only") {
+      options.software_only = true;
     } else if (argument == "--embed-metadata") {
       options.embed_metadata = true;
     } else if (argument == "--bit-depth") {
@@ -255,6 +259,7 @@ int main(int argc, char** argv) {
     fe::ProcessOptions process_options{
         options.input_video.string(), options.start_frame, options.max_frames};
     process_options.fixed_frame_interval = options.frame_interval;
+    process_options.software_only = options.software_only;
     const auto result = [&] {
       InterruptHandlerGuard interrupt_handler{cancellation};
       return fe::runExtraction(

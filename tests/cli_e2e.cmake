@@ -115,4 +115,19 @@ if(tiff_size EQUAL 0)
   message(FATAL_ERROR "Empty HDR TIFF export")
 endif()
 
+# Use a 1080p clip so automatic decoding would be eligible for hardware.
+set(hd_video "${TEST_ROOT}/hd.mp4")
+execute_process(
+  COMMAND "${FIXTURE_TOOL}" "${SOURCE_DIR}/fixtures/hd_h264.mp4.b64" "${hd_video}"
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(
+  COMMAND "${CLI}" "${hd_video}" --software-only --max-frames 1
+          --output-dir "${TEST_ROOT}/software"
+  OUTPUT_VARIABLE software_run OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY TIMEOUT 30)
+file(READ "${software_run}/summary.txt" software_summary)
+if(NOT software_summary MATCHES "Video decoder: +Software")
+  message(FATAL_ERROR "--software-only did not use the software decoder\n${software_summary}")
+endif()
+
 file(REMOVE_RECURSE "${TEST_ROOT}")

@@ -340,10 +340,11 @@ Linux packages enable FFmpeg's nvcodec and vaapi features. The machine still
 needs a compatible driver and permission to use the GPU.
 
 Run the same 1080p or larger clip twice, using separate output directories.
-For the second run set `FRAME_EXTRACTOR_DISABLE_HWDEC=1` in the process
-environment. Clear it to restore the default. Check the actual decoder in
-`summary.txt`. The environment override takes precedence over the desktop
-preference. Verify fixed-interval indices and timestamps in `keyframes.csv`,
+For the second run, add `--software-only` in the CLI or choose **Software only**
+in the desktop app. Leave `FRAME_EXTRACTOR_DISABLE_HWDEC` unset for this
+comparison. Setting it to `1` disables hardware decoding in both interfaces.
+Check the actual decoder in `summary.txt`.
+Verify fixed-interval indices and timestamps in `keyframes.csv`,
 then check HDR metadata for an HLG or PQ input. Adaptive scores can vary
 with the precision of the decoded pixel format.
 
