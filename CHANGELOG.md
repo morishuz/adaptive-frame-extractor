@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-30
 
-- Optionally include GPS, capture time and camera model in extracted stills. Thanks to [@notcooler](https://github.com/notcooler) for the original DJI support in [#14](https://github.com/morishuz/adaptive-frame-extractor/pull/14).
+- Optionally include capture time, camera model and GPS in extracted stills. GPS comes from supported DJI and GoPro footage or a matching DJI subtitle file.
 - Use `--software-only` to disable hardware video decoding for a single CLI run.
+
+Thanks to [@notcooler](https://github.com/notcooler) for the original DJI support in [#14](https://github.com/morishuz/adaptive-frame-extractor/pull/14).
 
 ## 0.4.1 — 2026-12-29
 
