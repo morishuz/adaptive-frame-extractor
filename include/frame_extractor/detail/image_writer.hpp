@@ -1,10 +1,7 @@
 #pragma once
 
-#include "frame_extractor/config.hpp"
-#include "frame_extractor/decoder.hpp"
 #include "frame_extractor/metadata.hpp"
-
-#include <opencv2/core/mat.hpp>
+#include "frame_extractor/render.hpp"
 
 #include <filesystem>
 #include <vector>
@@ -26,8 +23,7 @@ class ImageFileWriter final {
   // original transfer or have already been tone mapped to sRGB.
   void writeAtomically(
       const std::filesystem::path& path,
-      const cv::Mat& frame_bgr,
-      std::optional<HdrColor> source_hdr = {},
+      const RenderedStill& image,
       const FrameMetadata& metadata = {}) const;
 
  private:

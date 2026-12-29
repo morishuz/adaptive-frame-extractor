@@ -98,7 +98,8 @@ std::filesystem::path sourceDirectoryName(const std::filesystem::path& input_vid
 std::filesystem::path outputPath(
     const std::filesystem::path& directory,
     const DecodedFrame& frame,
-    ImageFormat image_format, bool high_depth, bool tagged) {
+    const OutputConfig& output) {
+  const auto image_format = output.image_format;
   std::ostringstream filename;
   // Seek-derived frame ordinals can collide on variable-rate video. Use the
   // source timestamp directly, without rounding it to a frame rate or seconds.
@@ -112,9 +113,9 @@ std::filesystem::path outputPath(
   else {
     // Keep older untagged gamma-2.4 captures untouched and out of the reuse path.
     if (frame.hdrColor()) filename << "_srgb";
-    if (high_depth) filename << "_16bit";
+    if (output.use16Bit(frame.source_bit_depth)) filename << "_16bit";
   }
-  if (tagged) filename << "_metadata";
+  if (output.embed_metadata) filename << "_metadata";
   filename << '.' << toString(withHdr(image_format, false));
   return directory / filename.str();
 }
@@ -251,21 +252,17 @@ class ManualFrameExporter::Impl {
         throw std::runtime_error("No video frame exists at or after the selected time");
       }
 
-      const auto image_format = output.image_format;
       output.validate();
-      const bool high_depth = output.use16Bit(selected->source_bit_depth);
       const auto metadata = output.embed_metadata
           ? MetadataTrack::load(input_video, source->info()).at(selected->ptsSeconds())
           : FrameMetadata{};
-      const auto output_path = outputPath(
-          frame_directory, *selected, image_format, high_depth, !metadata.empty());
-      // A corrected sidecar can change the position of an existing capture.
-      const bool already_exists = existingRegularFile(output_path) && metadata.empty();
+      const auto output_path = outputPath(frame_directory, *selected, output);
+      // Always refresh metadata captures, including when a corrected sidecar removes a fix.
+      const bool already_exists = existingRegularFile(output_path) && !output.embed_metadata;
 
       if (!already_exists) {
         const auto image = renderStill(*selected, output);
-        detail::ImageFileWriter{image_format}.writeAtomically(
-            output_path, image.bgr, image.source_hdr, metadata);
+        detail::ImageFileWriter{output.image_format}.writeAtomically(output_path, image, metadata);
       }
 
       result = ManualFrameExportSnapshot{

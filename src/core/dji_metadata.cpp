@@ -113,19 +113,50 @@ std::string_view protocolName(PacketBytes bytes, int depth = 0) {
   return {};
 }
 
-std::optional<double> fieldValue(std::string_view text, std::string_view key) {
-  const auto pos = text.find(key);
-  if (pos == text.npos || (pos && std::string_view{"[ \t"}.find(text[pos - 1]) == text.npos)) return {};
-  text.remove_prefix(pos + key.size());
-  const auto start = text.find_first_not_of(" \t");
-  if (start == text.npos) return {};
-  text.remove_prefix(start);
-  std::istringstream input{std::string{text.substr(0, text.find_first_of(" \t],<\r"))}};
+std::string_view trim(std::string_view text) {
+  const auto first = text.find_first_not_of(" \t");
+  if (first == text.npos) return {};
+  return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+std::optional<double> fieldValue(std::string_view text) {
+  // Require the entire value. A decimal comma must never truncate a coordinate.
+  std::istringstream input{std::string{trim(text)}};
   input.imbue(std::locale::classic());
   double value{};
   if (!(input >> value) || !input.eof()) return {};
   return value;
 }
+
+struct SrtCue {
+  std::optional<double> start, end, latitude, longitude, altitude;
+  std::optional<CaptureTime> captured;
+  bool dji{};
+
+  void readFields(std::string_view line) {
+    while (true) {
+      const auto open = line.find('[');
+      if (open == line.npos) return;
+      const auto close = line.find(']', open + 1);
+      if (close == line.npos) return;
+      auto field = trim(line.substr(open + 1, close - open - 1));
+      line.remove_prefix(close + 1);
+      // DJI also writes [rel_alt: 60 abs_alt: 100.125].
+      if (field.starts_with("rel_alt")) {
+        const auto absolute = field.find("abs_alt");
+        if (absolute == field.npos) continue;
+        field.remove_prefix(absolute);
+      }
+      const auto colon = field.find(':');
+      if (colon == field.npos) continue;
+      const auto key = trim(field.substr(0, colon));
+      const auto value = field.substr(colon + 1);
+      if (key == "latitude") latitude = fieldValue(value);
+      if (key == "longitude" || key == "longtitude") longitude = fieldValue(value);
+      if (key == "abs_alt") altitude = fieldValue(value);
+    }
+  }
+};
 
 std::optional<double> cueTime(std::string_view text) {
   if (text.size() < 12 || text[2] != ':' || text[5] != ':'
@@ -189,22 +220,16 @@ void DjiReader::read(PacketBytes packet, double start, double duration, Metadata
 
 MetadataTrack readDjiSrt(std::istream& input, double video_start, const CancellationToken* cancellation) {
   MetadataTrack result{0.0005};  // SRT cues are rounded to milliseconds.
-  std::optional<double> start, end, latitude, longitude, altitude;
-  std::optional<CaptureTime> captured;
-  bool dji_cue = false;
+  SrtCue cue;
   const auto finish = [&] {
-    if (start && end) {
+    if (cue.start && cue.end) {
       std::optional<GpsFix> gps;
-      if (latitude && longitude) gps = GpsFix{*latitude, *longitude, altitude};
-      if (gps || dji_cue) result.add(video_start + *start, video_start + *end, gps, captured);
+      if (cue.latitude && cue.longitude) gps = GpsFix{*cue.latitude, *cue.longitude, cue.altitude};
+      // An unreadable cue still ends the previous position if they overlap.
+      result.add(video_start + *cue.start, video_start + *cue.end, gps,
+                 gps || cue.dji ? cue.captured : std::nullopt);
     }
-    start.reset();
-    end.reset();
-    latitude.reset();
-    longitude.reset();
-    altitude.reset();
-    captured.reset();
-    dji_cue = false;
+    cue = {};
   };
   for (std::string line; std::getline(input, line);) {
     if (cancellation && cancellation->isCancellationRequested()) return {};
@@ -212,23 +237,20 @@ MetadataTrack readDjiSrt(std::istream& input, double video_start, const Cancella
     if (arrow != line.npos) {
       finish();
       const auto after = line.find_first_not_of(" \t", arrow + 3);
-      start = cueTime(line);
-      if (after != line.npos) end = cueTime(std::string_view{line}.substr(after));
+      cue.start = cueTime(line);
+      if (after != line.npos) cue.end = cueTime(std::string_view{line}.substr(after));
     } else if (line.find_first_not_of(" \t\r") == line.npos) {
       finish();
-    } else if (start && end) {
+    } else if (cue.start && cue.end) {
       if (line.ends_with('\r')) line.pop_back();
-      if (line.find("FrameCnt:") != line.npos || line.find("SrtCnt") != line.npos) dji_cue = true;
+      if (line.find("FrameCnt:") != line.npos || line.find("SrtCnt") != line.npos) cue.dji = true;
       // Some older DJI cameras use hh:mm:ss,mmm,uuu.
       if (line.size() >= 23 && line[4] == '-' && line[7] == '-' && line[19] == ',') {
         line[19] = '.';
         line.resize(23);
       }
-      if (!captured) captured = parseCaptureTime(line, false);
-      if (auto value = fieldValue(line, "latitude:")) latitude = value;
-      if (auto value = fieldValue(line, "longitude:")) longitude = value;
-      if (auto value = fieldValue(line, "longtitude:")) longitude = value;
-      if (auto value = fieldValue(line, "abs_alt:")) altitude = value;
+      if (!cue.captured) cue.captured = parseCaptureTime(line, false);
+      cue.readFields(line);
     }
   }
   finish();

@@ -3,8 +3,6 @@
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/detail/image_writer.hpp"
 
-#include <opencv2/core/mat.hpp>
-
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -36,8 +34,7 @@ class AsyncImageWriter final {
 
   void enqueue(
       std::filesystem::path path,
-      const cv::Mat& frame_bgr,
-      std::optional<HdrColor> hdr = {},
+      const RenderedStill& image,
       FrameMetadata metadata = {});
   void finish();
 
@@ -47,13 +44,11 @@ class AsyncImageWriter final {
  private:
   struct PendingImage {
     std::filesystem::path path;
-    cv::Mat frame_bgr;
+    RenderedStill still;
     std::size_t memory_bytes{};
-    std::optional<HdrColor> hdr{};
     FrameMetadata metadata{};
   };
 
-  void writeImage(const PendingImage& image) const;
   [[nodiscard]] bool canAccept(std::size_t image_bytes) const;
   void reserveCapacity(std::size_t memory_bytes);
   void releaseCapacity(std::size_t memory_bytes);

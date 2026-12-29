@@ -365,23 +365,22 @@ TEST_CASE("a corrected DJI sidecar updates a manual capture without replacing th
   const auto video = output.path / "flight.mp4";
   std::filesystem::copy_file(fixture.path(), video);
   gui::ManualFrameExporter exporter;
-  const auto capture = [&] {
-    REQUIRE(exporter.start(video, output.path, 0, {fe::ImageFormat::jpg, fe::ImageDepth::eight, true}));
+  const auto capture = [&](bool embed) {
+    REQUIRE(exporter.start(video, output.path, 0, {fe::ImageFormat::jpg, fe::ImageDepth::eight, embed}));
     const auto saved = waitForTerminal(exporter);
     REQUIRE(saved.phase == gui::ManualFrameExportPhase::complete);
     return saved;
   };
-  const auto missing = capture();
-  CHECK(missing.missing_gps);
+  const auto plain = capture(false);
   const auto sidecar = output.path / "flight.srt";
   const auto write = [&](int lat) {
     std::ofstream{sidecar} << "1\n00:00:00,000 --> 00:00:00,083\n[latitude: "
                            << lat << "] [longitude: 5.5]\n";
   };
   write(14);
-  const auto first = capture();
+  const auto first = capture(true);
   CHECK_FALSE(first.missing_gps);
-  REQUIRE(first.output_path != missing.output_path);
+  REQUIRE(first.output_path != plain.output_path);
   const auto read = [](const auto& path) {
     std::ifstream f{path, std::ios::binary};
     return std::string{std::istreambuf_iterator<char>{f}, std::istreambuf_iterator<char>{}};
@@ -389,8 +388,16 @@ TEST_CASE("a corrected DJI sidecar updates a manual capture without replacing th
   const auto original = read(first.output_path);
   REQUIRE(original.find("Exif") != std::string::npos);
   write(27);
-  const auto corrected = capture();
+  const auto corrected = capture(true);
   CHECK_FALSE(corrected.already_exists);
+  CHECK(corrected.output_path == first.output_path);
   CHECK(read(corrected.output_path) != original);
-  CHECK(read(missing.output_path).find("Exif") == std::string::npos);
+  std::ofstream{sidecar} << "1\n00:00:00,000 --> 00:00:00,083\n[latitude: 0] [longitude: 0]\n";
+  const auto missing = capture(true);
+  CHECK(missing.missing_gps);
+  CHECK_FALSE(missing.already_exists);
+  CHECK(missing.output_path == first.output_path);
+  CHECK(read(first.output_path).find("Exif") == std::string::npos);
+  CHECK(capture(false).already_exists);
+  CHECK(read(plain.output_path).find("Exif") == std::string::npos);
 }

@@ -29,14 +29,13 @@ AsyncImageWriter::~AsyncImageWriter() { closeAndJoin(); }
 
 void AsyncImageWriter::enqueue(
     std::filesystem::path path,
-    const cv::Mat& frame_bgr,
-    std::optional<HdrColor> hdr,
+    const RenderedStill& image,
     FrameMetadata metadata) {
-  const auto memory_bytes = frame_bgr.total() * frame_bgr.elemSize();
+  const auto memory_bytes = image.bgr.total() * image.bgr.elemSize();
   reserveCapacity(memory_bytes);
 
   try {
-    auto owned_frame = frame_bgr.clone();
+    RenderedStill owned{image.bgr.clone(), image.source_hdr};
     {
       std::lock_guard lock{mutex_};
       rethrowFailureLocked();
@@ -44,7 +43,7 @@ void AsyncImageWriter::enqueue(
         throw std::logic_error("cannot queue an image after output finalization");
       }
       pending_.push_back(PendingImage{
-          std::move(path), std::move(owned_frame), memory_bytes, hdr, std::move(metadata)});
+          std::move(path), std::move(owned), memory_bytes, std::move(metadata)});
     }
   } catch (...) {
     releaseCapacity(memory_bytes);
@@ -66,10 +65,6 @@ std::size_t AsyncImageWriter::writtenCount() const {
 
 const ImageEncodingSettings& AsyncImageWriter::encodingSettings() const noexcept {
   return settings_.encoding;
-}
-
-void AsyncImageWriter::writeImage(const PendingImage& image) const {
-  file_writer_.writeAtomically(image.path, image.frame_bgr, image.hdr, image.metadata);
 }
 
 bool AsyncImageWriter::canAccept(std::size_t image_bytes) const {
@@ -152,7 +147,7 @@ void AsyncImageWriter::run() {
     }
 
     try {
-      writeImage(image);
+      file_writer_.writeAtomically(image.path, image.still, image.metadata);
       {
         std::lock_guard lock{mutex_};
         ++written_count_;

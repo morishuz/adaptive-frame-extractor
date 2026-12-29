@@ -98,9 +98,10 @@ void addSamples(const GpsStream& stream, double start, double duration, Metadata
                                      + milliseconds{std::llround(seconds * 1000)}, true};
         }
       }
-    } else if (stream.first) {
-      captured = stream.first;
-      captured->time += milliseconds{std::llround(offset * 1000)};
+    } else if (i == 0 && stream.first && point.valid()) {
+      // GPS5 packet clocks can jump by a sample. Use the first fixed packet
+      // as a time reference and keep each position's original interval.
+      track.anchorClock(start, *stream.first);
     }
     track.add(start + offset, start + duration * (i + 1) / samples.count, point, captured);
   }

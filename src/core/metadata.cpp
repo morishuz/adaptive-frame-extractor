@@ -27,6 +27,11 @@ std::optional<CaptureTime> detail::parseCaptureTime(std::string_view text, bool 
   return CaptureTime{sys_time<milliseconds>{milliseconds{micros / 1000}}, utc || has_zone};
 }
 
+bool GpsFix::valid() const {
+  return std::abs(latitude) <= 90 && std::abs(longitude) <= 180
+      && (latitude != 0 || longitude != 0);
+}
+
 void MetadataTrack::setModel(std::string_view model) {
   if (!model_.empty()) return;
   model = model.substr(0, model.find('\0'));
@@ -35,17 +40,17 @@ void MetadataTrack::setModel(std::string_view model) {
   }
 }
 
+void MetadataTrack::anchorClock(double pts, CaptureTime captured) {
+  if (!clock_ && std::isfinite(pts)) clock_ = ClockAnchor{pts, captured};
+}
+
 void MetadataTrack::add(double start, double end, std::optional<GpsFix> gps,
                         std::optional<CaptureTime> captured) {
   if (!std::isfinite(start) || !std::isfinite(end) || end <= start
       || (!samples_.empty() && start <= samples_.back().start)) return;
   // Even an explicit no-fix cue ends an overlapping previous reading.
   if (!samples_.empty()) samples_.back().end = std::min(samples_.back().end, start);
-  if (gps && (!std::isfinite(gps->latitude) || std::abs(gps->latitude) > 90
-              || !std::isfinite(gps->longitude) || std::abs(gps->longitude) > 180
-              || (gps->latitude == 0 && gps->longitude == 0))) {
-    gps.reset();
-  }
+  if (gps && !gps->valid()) gps.reset();
   if (gps && gps->altitude_m
       && (!std::isfinite(*gps->altitude_m) || std::abs(*gps->altitude_m) > 100000)) {
     gps->altitude_m.reset();
@@ -60,14 +65,18 @@ FrameMetadata MetadataTrack::at(std::optional<double> pts_seconds) const {
   const auto next = std::ranges::upper_bound(samples_, t, {}, &Sample::start);
   if (next == samples_.begin()) return result;
   const auto& sample = *std::prev(next);
-  if (t < sample.end) {
-    result.gps = sample.gps;
-    result.captured = sample.captured;
-    // One GPS reading can span several frames. Keep their capture times distinct.
-    if (result.captured) {
-      const auto elapsed = std::max(0.0, *pts_seconds - sample.start);
-      result.captured->time += std::chrono::milliseconds{std::llround(elapsed * 1000)};
-    }
+  if (t >= sample.end) return result;
+  result.gps = sample.gps;
+  // Compute elapsed time directly from the original frame PTS, rounding once.
+  auto origin = sample.start;
+  result.captured = sample.captured;
+  if (!result.captured && clock_ && origin >= clock_->pts) {
+    origin = clock_->pts;
+    result.captured = clock_->captured;
+  }
+  if (result.captured) {
+    const auto elapsed = std::max(0.0, *pts_seconds - origin);
+    result.captured->time += std::chrono::milliseconds{std::llround(elapsed * 1000)};
   }
   return result;
 }

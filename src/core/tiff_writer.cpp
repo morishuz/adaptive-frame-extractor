@@ -52,9 +52,9 @@ std::vector<unsigned char> hdrProfile(HdrColor color) {
 
 }  // namespace
 
-void writeTiff(const std::filesystem::path& path, const cv::Mat& bgr,
-               ImageFormat format, std::optional<HdrColor> source_hdr,
-               const FrameMetadata& metadata) {
+void writeTiff(const std::filesystem::path& path, const RenderedStill& image,
+               ImageFormat format, const FrameMetadata& metadata) {
+  const auto& [bgr, source_hdr] = image;
 #ifdef _WIN32
   TIFF* handle = TIFFOpenW(path.c_str(), "w");
 #else

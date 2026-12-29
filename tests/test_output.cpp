@@ -378,7 +378,7 @@ TEST_CASE("image writer supports Unicode filesystem paths") {
   const cv::Mat frame(12, 16, CV_8UC3, cv::Scalar{10, 20, 30});
 
   fe::detail::ImageFileWriter{fe::ImageFormat::png}.writeAtomically(
-      image_path, frame);
+      image_path, {frame, {}});
 
   CHECK(std::filesystem::is_regular_file(image_path));
   CHECK(std::filesystem::file_size(image_path) > 0U);
@@ -453,14 +453,16 @@ TEST_CASE("shared writer pool completes a burst of JPEG images") {
   std::filesystem::remove_all(base);
 }
 
-TEST_CASE("asynchronous writer admits one image larger than its memory budget") {
+TEST_CASE("asynchronous writer preserves an entire still larger than its memory budget") {
   const auto unique = std::to_string(
       std::chrono::steady_clock::now().time_since_epoch().count());
   const auto base = std::filesystem::temp_directory_path()
       / ("frame_extractor_oversized_writer_test_" + unique);
   std::filesystem::create_directories(base);
   const auto image_path = base / "oversized.png";
-  const cv::Mat frame(12, 16, CV_8UC3, cv::Scalar{10, 20, 30});
+  const cv::Scalar colour{10, 20, 30};
+  fe::RenderedStill image{cv::Mat(12, 16, CV_8UC3, colour), fe::HdrColor{9, 18}};
+  fe::FrameMetadata metadata{.model = "Test Camera"};
 
   fe::detail::AsyncImageWriter writer{
       fe::ImageFormat::png,
@@ -468,13 +470,22 @@ TEST_CASE("asynchronous writer admits one image larger than its memory budget") 
           .worker_count = 2U,
           .memory_budget_bytes = 1U,
           .job_limit = 1U}};
-  writer.enqueue(image_path, frame);
+  writer.enqueue(image_path, image, metadata);
+  image.bgr.setTo(cv::Scalar{0, 0, 0});
+  image.source_hdr.reset();
+  metadata.model.clear();
   writer.finish();
 
   CHECK(writer.writtenCount() == 1U);
   CHECK(std::filesystem::is_regular_file(image_path));
+  const auto encoded = readText(image_path);
+  CHECK(encoded.find("Test Camera") != std::string::npos);
+  CHECK(encoded.find("sRGB") != std::string::npos);
+  const auto saved = cv::imread(image_path.string(), cv::IMREAD_UNCHANGED);
+  REQUIRE_FALSE(saved.empty());
+  CHECK(cv::norm(saved, cv::Mat(12, 16, CV_8UC3, colour), cv::NORM_INF) == 0);
   CHECK_FALSE(std::filesystem::exists(base / "oversized.part.png"));
-  CHECK_THROWS_AS(writer.enqueue(image_path, frame), std::logic_error);
+  CHECK_THROWS_AS(writer.enqueue(image_path, image), std::logic_error);
   CHECK_NOTHROW(writer.finish());
 
   std::filesystem::remove_all(base);
@@ -489,7 +500,7 @@ TEST_CASE("atomic image writer validates paths without damaging existing output"
   const fe::detail::ImageFileWriter png_writer{fe::ImageFormat::png};
 
   CHECK_THROWS_AS(
-      png_writer.writeAtomically(base / "nested" / "frame.jpg", frame),
+      png_writer.writeAtomically(base / "nested" / "frame.jpg", {frame, {}}),
       std::invalid_argument);
   CHECK_FALSE(std::filesystem::exists(base / "nested"));
 
@@ -506,7 +517,7 @@ TEST_CASE("atomic image writer validates paths without damaging existing output"
   CHECK_FALSE(std::filesystem::exists(base / "frame.part.png"));
 
   const auto uppercase = base / "frame.PNG";
-  png_writer.writeAtomically(uppercase, frame);
+  png_writer.writeAtomically(uppercase, {frame, {}});
   CHECK_FALSE(cv::imread(uppercase.string(), cv::IMREAD_COLOR).empty());
 
   std::filesystem::remove_all(base);

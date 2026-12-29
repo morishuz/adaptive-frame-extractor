@@ -113,7 +113,7 @@ void RunOutputWriter::onDecodedFrameSelected(
         selected, output_.image_format, options_.group_keyframes_by_region);
     auto metadata = output_.embed_metadata ? metadata_.at(selected.ptsSeconds()) : FrameMetadata{};
     if (output_.embed_metadata && !metadata.gps) ++missing_gps_;
-    image_writer_->enqueue(path, image.bgr, image.source_hdr, std::move(metadata));
+    image_writer_->enqueue(path, image, std::move(metadata));
   } else if (isHdrFormat(output_.image_format)) {
     video_writer_->appendHdr(frame);
   } else {

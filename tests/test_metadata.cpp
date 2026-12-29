@@ -89,6 +89,15 @@ Bytes device(const Bytes& stream) {
       record("DVNM", 'c', 1, {'H','E','R','O','9'}), record("STRM", 0, 1, stream)}));
 }
 
+Bytes gps5(int fix, std::string_view time, const Bytes& positions = words({
+    510000000, -12000000, 7500, 0, 0, 510000010, -12000030, 8000, 0, 0})) {
+  return device(concat({
+      record("GPSF", 'L', 4, words({fix})),
+      record("GPSU", 'U', 16, Bytes{time.begin(), time.end()}),
+      record("SCAL", 'l', 4, words({10000000,10000000,1000,1000,100})),
+      record("GPS5", 'l', 20, positions)}));
+}
+
 }  // namespace
 
 TEST_CASE("DJI packets preserve model, signed altitude and GPS time only within their intervals") {
@@ -135,17 +144,34 @@ TEST_CASE("SRT cues respect nonzero video start, millisecond rounding and gaps")
   CHECK(track.at(99).empty());
 }
 
-TEST_CASE("GoPro GPS5 distinguishes 2D, 3D and lost fixes and timestamps frames within a packet") {
-  const std::string time = "260401120000.050";
-  const auto packet = [&](int fix) {
-    return device(concat({
-        record("GPSF", 'L', 4, words({fix})),
-        record("GPSU", 'U', 16, Bytes{time.begin(), time.end()}),
-        record("SCAL", 'l', 4, words({10000000,10000000,1000,1000,100})),
-        record("GPS5", 'l', 20, words({510000000,-12000000,7500,0,0, 510000010,-12000030,8000,0,0}))}));
+TEST_CASE("DJI SRT accepts structured fields and rejects ambiguous coordinates and prose") {
+  const auto parse = [](const std::string& fields) {
+    std::istringstream input{"1\n00:00:00,000 --> 00:00:01,000\n" + fields + "\n"};
+    return fe::detail::readDjiSrt(input, 0, nullptr).at(0);
   };
+  CHECK_FALSE(parse("The latitude: 45 and longitude: 12 are clues.").gps);
+  CHECK_FALSE(parse("[latitude: 51,491] [longitude: -7,852]").gps);
+  CHECK_FALSE(parse("[latitude: 51.491] [longitude: -7.852 west]").gps);
+  CHECK_FALSE(parse("[latitude: 51.491] [longitude: -7.852").gps);
+  const auto sample = parse("<font>[latitude : 51.491] [longitude : -7.852] [abs_alt: 9,2]</font>");
+  REQUIRE(sample.gps);
+  CHECK(sample.gps->latitude == Approx(51.491));
+  CHECK(sample.gps->longitude == Approx(-7.852));
+  CHECK_FALSE(sample.gps->altitude_m);
+
+  std::istringstream overlap{
+      "1\n00:00:00,000 --> 00:00:02,000\n[latitude: 10] [longitude: 45]\n\n"
+      "2\n00:00:01,000 --> 00:00:02,000\n[latitude: 10,3] [longitude: 45,2]\n"};
+  const auto track = fe::detail::readDjiSrt(overlap, 0, nullptr);
+  CHECK(track.at(0).gps);
+  CHECK_FALSE(track.at(1).gps);
+}
+
+TEST_CASE("GoPro GPS5 distinguishes 2D, 3D and lost fixes and timestamps frames within a packet") {
   fe::MetadataTrack track;
-  for (int i : {0, 2, 3}) fe::detail::readGoPro(packet(i), i, 1, track);
+  fe::detail::readGoPro(gps5(0, "260401000000.000"), 0, 1, track);
+  fe::detail::readGoPro(gps5(2, "260401115959.050"), 2, 1, track);
+  fe::detail::readGoPro(gps5(3, "260401120000.050"), 3, 1, track);
   CHECK(track.at(0).model == "HERO9");
   CHECK_FALSE(track.at(0).gps);
   CHECK_FALSE(track.at(1.9).gps);
@@ -161,6 +187,35 @@ TEST_CASE("GoPro GPS5 distinguishes 2D, 3D and lost fixes and timestamps frames 
   CHECK(three.captured->utc);
   CHECK(three.captured->time == sys_days{year{2026}/4/1} + 12h + 570ms);
   CHECK_FALSE(track.at(4).gps);
+}
+
+TEST_CASE("GPS5 capture time follows video timestamps through GPS clock jumps and lost fixes") {
+  fe::MetadataTrack track;
+  const auto read = [&](double start, int fix, std::string_view time) {
+    fe::detail::readGoPro(gps5(fix, time), start, 1, track);
+  };
+  const auto invalid = gps5(3, "260401000000.000", words({0,0,0,0,0}));
+  fe::detail::readGoPro(invalid, 114, 1, track);
+  read(115, 0, "260401000000.000");
+  read(116, 3, "260401120000.099");
+  read(117, 3, "260401120001.199");
+  read(118, 3, "260401120002.099");
+  read(119, 0, "260401120003.099");
+  read(120, 2, "260401120004.199");
+  const auto origin = sys_days{year{2026}/4/1} + 12h + 99ms;
+  for (int i : {0, 49, 50, 99, 100, 200}) {
+    CAPTURE(i);
+    const auto sample = track.at(116 + i / 50.0);
+    REQUIRE(sample.captured);
+    CHECK(sample.captured->time == origin + i * 20ms);
+    REQUIRE(sample.gps);
+    CHECK(sample.gps->latitude == Approx(i % 50 < 25 ? 51.0 : 51.000001).epsilon(1e-10));
+  }
+  CHECK_FALSE(track.at(114).gps);
+  CHECK_FALSE(track.at(115).captured);
+  CHECK_FALSE(track.at(119).gps);
+  REQUIRE(track.at(120).gps);
+  CHECK_FALSE(track.at(120).gps->altitude_m);
 }
 
 TEST_CASE("an overlapping DJI cue without GPS ends the previous fix and retains camera time") {

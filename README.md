@@ -36,8 +36,8 @@ about 8.57 fps or 116.67 ms between frames. Estimates use the average source
 rate. Each region includes its first and last frame.
 
 **Extract** saves a single frame under `manual_frames/`. Repeating a capture
-reuses the file. Captures with metadata use a separate `_metadata` file that
-is refreshed each time.
+reuses the file. With metadata enabled, each capture refreshes a separate
+`_metadata` file, even if the frame has no GPS fix.
 
 **Video decoding** defaults to **Automatic**. For 1080p and larger videos it
 tries hardware acceleration and falls back to software when needed. Choose

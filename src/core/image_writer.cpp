@@ -91,9 +91,9 @@ ImageFileWriter::ImageFileWriter(
 
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
-    const cv::Mat& frame_bgr,
-    std::optional<HdrColor> source_hdr,
+    const RenderedStill& image,
     const FrameMetadata& metadata) const {
+  const auto& [frame_bgr, source_hdr] = image;
   if (isHdrFormat(format_) && (!source_hdr || frame_bgr.type() != CV_16UC3)) {
     throw std::invalid_argument("HDR output requires a 16-bit frame with HDR color metadata");
   }
@@ -121,7 +121,7 @@ void ImageFileWriter::writeAtomically(
   }
   AtomicOutputFile output_file{path};
   if (isTiff(format_)) {
-    writeTiff(output_file.temporaryPath(), frame_bgr, format_, source_hdr, metadata);
+    writeTiff(output_file.temporaryPath(), image, format_, metadata);
     output_file.publish();
     return;
   }
