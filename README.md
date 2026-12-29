@@ -15,7 +15,7 @@ All processing runs locally.
 for macOS 14+ on Apple Silicon (DMG), Windows x64 (ZIP) or Ubuntu 24.04 x64
 (DEB or tar.gz).
 
-[Installation](docs/installation.md) · [Changelog](CHANGELOG.md)
+[Installation](docs/installation.md) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
 ## Using Frame Extractor
 
@@ -51,13 +51,12 @@ or a matching DJI `.SRT` file. This is off by default to keep locations private.
 
 ## Command-line interface
 
-The first example uses adaptive selection. The second saves every seventh
-frame as a PNG. Add `--embed-metadata` to include GPS and camera metadata.
+Frame Extractor runs headless from a terminal or script. See the
+[command-line guide](docs/usage.md#command-line) for executable paths,
+examples and options.
 
 ```sh
-./build/release/frame-extractor input.mov --output-dir output
-./build/release/frame-extractor input.mov --output-dir output --frame-interval 7 --format png
-./build/release/frame-extractor --help
+frame-extractor input.mov --output-dir output
 ```
 
 ## Building from source
