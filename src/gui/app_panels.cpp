@@ -220,15 +220,15 @@ ControlSidebarResult drawControlSidebar(
         DroneMetadataSource::automatic, DroneMetadataSource::video, DroneMetadataSource::srt};
     const auto current = static_cast<std::size_t>(
         std::ranges::find(sources, project.drone_metadata_source) - sources.begin());
-    ImGui::SetNextItemWidth(sidebar_button_width);
+    ImGui::SetNextItemWidth(button_size.x);
     if (ImGui::BeginCombo("Source", source_labels[std::min(current, sources.size() - 1U)])) {
       for (std::size_t index = 0; index < sources.size(); ++index) {
-        const bool selected = index == current;
-        if (ImGui::Selectable(source_labels[index], selected)) {
+        const bool is_current = index == current;
+        if (ImGui::Selectable(source_labels[index], is_current)) {
           project.drone_metadata_source = sources[index];
           result.project_changed = true;
         }
-        if (selected) {
+        if (is_current) {
           ImGui::SetItemDefaultFocus();
         }
       }
@@ -240,7 +240,7 @@ ControlSidebarResult drawControlSidebar(
         "file the drone saved next to it, using whichever exists.");
     if (project.drone_metadata_source != DroneMetadataSource::video) {
       ImGui::BeginDisabled(!view.controls_enabled);
-      if (ImGui::Button("Choose SRT...", ImVec2{sidebar_button_width, 0.0F})) {
+      if (ImGui::Button("Choose SRT...", button_size)) {
         setAction(ControlAction::choose_srt_file);
       }
       ImGui::EndDisabled();
