@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 — Unreleased
+## 0.4.1 — 2026-12-29
 
 - Fixed lifted shadows in HDR-to-SDR stills and improved preview and scrubbing performance.
 
