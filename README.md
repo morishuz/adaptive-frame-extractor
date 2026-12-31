@@ -9,13 +9,19 @@ All processing runs locally.
 
 ![Frame Extractor desktop application showing adaptive extraction and selected keyframes](images/screenshot.png)
 
-## Download
+## Download the 360° preview
 
-[Download the latest release](https://github.com/morishuz/adaptive-frame-extractor/releases/latest)
-for macOS 14+ on Apple Silicon (DMG), Windows x64 (ZIP) or Ubuntu 24.04 x64
-(DEB or tar.gz).
+[Frame Extractor v0.6.0-rc.1](https://github.com/morishuz/adaptive-frame-extractor/releases/tag/v0.6.0-rc.1)
+is a prerelease for testing [360° panorama extraction](#360-batch-extraction).
+Download a prebuilt package for your platform.
 
-[Installation](docs/installation.md) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
+| Platform | Download |
+| --- | --- |
+| macOS 14+ · Apple Silicon | [Signed and notarized DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/Frame-Extractor-0.6.0-macOS-arm64.dmg) |
+| Windows x64 | [ZIP](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor-0.6.0-win64.zip) |
+| Ubuntu 24.04 x64 | [DEB installer](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor_0.6.0_amd64.deb) · [Portable tar.gz](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor-0.6.0-Linux-x86_64.tar.gz) |
+
+[Latest stable release](https://github.com/morishuz/adaptive-frame-extractor/releases/latest) · [Installation](docs/installation.md) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
 ## Using Frame Extractor
 
