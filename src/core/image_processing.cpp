@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace frame_extractor {
@@ -42,6 +43,35 @@ cv::Size analysisFrameSize(cv::Size source_size, int target_area_px) {
   }
 
   const double scale = std::sqrt(static_cast<double>(target_area_px) / source_area);
+  // INTER_AREA can reduce exact integer blocks much faster than fractional
+  // ones. Limit the change in linear resolution because DIS operates in pixels.
+  // Six percent includes 960 x 480 for the default 2:1 target (~1018 x 509).
+  constexpr double tolerance = 0.06;
+  const int common = std::gcd(source_size.width, source_size.height);
+  int best_factor = 0;
+  double best_error = 1.0;
+  const auto consider = [&](int factor) {
+    if (factor < 2) return;
+    const double area = static_cast<double>(source_size.width / factor) * (source_size.height / factor);
+    const double ratio = std::sqrt(area / target_area_px);
+    if (ratio < 1.0 - tolerance || ratio > 1.0 + tolerance) return;
+    const double error = std::abs(ratio - 1.0);
+    if (error < best_error) {
+      best_error = error;
+      best_factor = factor;
+    }
+  };
+  // Every common factor has a paired divisor. Check both sides of sqrt(common).
+  for (int d = 1; d <= common / d; ++d) {
+    if (common % d == 0) {
+      consider(d);
+      consider(common / d);
+    }
+  }
+  if (best_factor != 0) {
+    return {source_size.width / best_factor, source_size.height / best_factor};
+  }
+
   return {
       std::clamp(
           static_cast<int>(std::lround(static_cast<double>(source_size.width) * scale)),

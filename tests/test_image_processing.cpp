@@ -25,6 +25,32 @@ TEST_CASE("analysis sizing preserves aspect ratio across source shapes") {
   CHECK_THROWS_AS(fe::analysisFrameSize({10, 10}, 0), std::invalid_argument);
 }
 
+TEST_CASE("analysis sizing prefers nearby exact reductions across aspect ratios") {
+  for (int width : {3840, 5760, 7680}) {
+    CHECK(fe::analysisFrameSize({width, width / 2}, 518400) == cv::Size{960, 480});
+    CHECK(fe::analysisFrameSize({width / 2, width}, 518400) == cv::Size{480, 960});
+  }
+  CHECK(fe::analysisFrameSize({4096, 2160}, 518400) == cv::Size{1024, 540});
+  CHECK(fe::analysisFrameSize({1920, 1080}, 518400) == cv::Size{960, 540});
+  CHECK(fe::analysisFrameSize({7680, 4320}, 518400) == cv::Size{960, 540});
+  CHECK(fe::analysisFrameSize({7680, 3840}, 768 * 384) == cv::Size{768, 384});
+  // Both 9 and 10 divide the source and fit the tolerance. Prefer the closer one.
+  CHECK(fe::analysisFrameSize({9000, 9000}, 948 * 948) == cv::Size{900, 900});
+  CHECK(fe::analysisFrameSize({9000, 9000}, 952 * 952) == cv::Size{1000, 1000});
+}
+
+TEST_CASE("analysis sizing falls back when a common factor would change scale too much") {
+  CHECK(fe::analysisFrameSize({2560, 1440}, 518400) == cv::Size{960, 540});
+  CHECK(fe::analysisFrameSize({4000, 2001}, 518400) == cv::Size{1018, 509});
+  CHECK(fe::analysisFrameSize({1000, 550}, 518400) == cv::Size{971, 534});
+  CHECK(fe::analysisFrameSize({2120, 2120}, 1000000) == cv::Size{1060, 1060});
+  CHECK(fe::analysisFrameSize({2122, 2122}, 1000000) == cv::Size{1000, 1000});
+  CHECK(fe::analysisFrameSize({1880, 1880}, 1000000) == cv::Size{940, 940});
+  CHECK(fe::analysisFrameSize({1878, 1878}, 1000000) == cv::Size{1000, 1000});
+  CHECK(fe::analysisFrameSize({2000, 2000}, 940 * 940) == cv::Size{940, 940});
+  CHECK(fe::analysisFrameSize({2000, 2000}, 950 * 950) == cv::Size{1000, 1000});
+}
+
 TEST_CASE("analysis resize downsamples without enlarging small inputs") {
   cv::Mat bgr(180, 320, CV_8UC3);
   for (int y = 0; y < bgr.rows; ++y) {
