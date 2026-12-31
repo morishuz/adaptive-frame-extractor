@@ -9,7 +9,7 @@ endif()
 
 project(
   frame_extractor_desktop
-  VERSION 0.5.0
+  VERSION 0.6.0
   DESCRIPTION "Native frame extractor processing core and desktop application"
   LANGUAGES CXX
 )

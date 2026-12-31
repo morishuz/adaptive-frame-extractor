@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — Unreleased
+
+- Extract stills from stitched, monoscopic 2:1 equirectangular MP4 videos. The desktop app detects tagged panoramas automatically. For untagged footage, enable **360 panorama input** or use `--360` in the CLI.
+- Adaptive 360 selection discounts camera rotation and uses visual parallax to choose frames. Optional **Stabilize 360 exports** (`--stabilize`) aligns each region to its first frame without requiring gyro data.
+- Save full panoramas with GPano metadata or export six perspective views per keyframe with a COLMAP rig configuration. With `--six-views`, set the field of view from 90° to 120° using `--fov` (default 100°).
+- Panorama runs report `parallax_deg` in `keyframes.csv`. Six-view exports include one row per image.
+- Improved lossless PNG encoding speed. TIFF now saves 16-bit SDR images uncompressed for faster export, which can increase file sizes. Other TIFF modes retain LZW compression.
+
 ## 0.5.0 — 2026-12-30
 
 - Optionally include capture time, camera model and GPS in extracted stills. GPS comes from supported DJI and GoPro footage or a matching DJI subtitle file.
