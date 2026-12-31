@@ -59,7 +59,7 @@ struct TriggerDecision {
 [[nodiscard]] TriggerDecision decideTrigger(
     const FrameScores& scores,
     int frames_since_keyframe,
-    const TriggerConfig& config);
+    const TriggerConfig& config, bool reliable_motion = true);
 [[nodiscard]] double linearPercentile(std::span<const double> values, double percentile);
 
 }  // namespace frame_extractor

@@ -86,7 +86,10 @@ OutputConfig manualOutput(const ProjectState& project) {
         ? OutputConfig{ImageFormat::png_hdr, ImageDepth::sixteen}
         : defaultOutput(ImageFormat::png);
   }
-  return {project.image_format, project.image_bit_depth, project.embed_metadata};
+  OutputConfig still{project.image_format, project.image_bit_depth, project.embed_metadata};
+  // Manual captures keep the source projection even during a six-view batch.
+  still.sphere.enabled = project.sphere.enabled;
+  return still;
 }
 
 const char* outputLabel(OutputConfig output) {

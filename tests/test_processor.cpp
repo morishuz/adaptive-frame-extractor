@@ -7,6 +7,7 @@
 #include <catch2/matchers/catch_matchers.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -580,6 +581,7 @@ TEST_CASE("invalid time regions and fixed intervals fail clearly") {
 
 TEST_CASE("360 tracking follows a turn across the seam before triggering on parallax") {
   FakeFrameSource source{37, false, 512, 256};
+  FakeFrameSource raw{37, false, 512, 256};
   cv::Mat scene(256, 512, CV_8UC3);
   cv::RNG rng(314159);
   rng.fill(scene, cv::RNG::UNIFORM, 0, 256);
@@ -592,6 +594,7 @@ TEST_CASE("360 tracking follows a turn across the seam before triggering on para
       if (shift) row.colRange(scene.cols - shift, scene.cols).copyTo(image.row(y).colRange(0, shift));
     }
     source.setPixels(static_cast<std::size_t>(i), image);
+    raw.setPixels(static_cast<std::size_t>(i), image);
   }
   fe::Config config;
   config.output.sphere = {true, true, true, 100};
@@ -603,4 +606,71 @@ TEST_CASE("360 tracking follows a turn across the seam before triggering on para
   CHECK(motion.decoded_frame_index < 36);
   CHECK(motion.selection_reason == "motion");
   CHECK(motion.camera_from_reference(0, 2) > 0.4);
+  config.output.sphere.stabilize = false;
+  const auto unstabilized = fe::processFrames(raw, config, {});
+  REQUIRE(unstabilized.selected_frames.size() == result.selected_frames.size());
+  for (std::size_t i = 0; i < result.selected_frames.size(); ++i)
+    CHECK(unstabilized.selected_frames[i].decoded_frame_index == result.selected_frames[i].decoded_frame_index);
+}
+
+TEST_CASE("360 stabilization holds through missing texture and recovers after an abrupt stop") {
+  for (int gap : {0, 10, 28}) {
+    for (bool fixed : {false, true}) {
+      CAPTURE(gap, fixed);
+      FakeFrameSource source{45, false, 512, 256};
+      cv::Mat scene(256, 512, CV_8UC3);
+      cv::RNG rng(50);
+      rng.fill(scene, cv::RNG::UNIFORM, 0, 256);
+      for (int i = 0; i < 45; ++i) {
+        cv::Mat frame(scene.size(), scene.type(), cv::Scalar::all(128));
+        if (i <= 6 || i >= 7 + gap) {
+          const int dx = std::min(i, 6) * 4;
+          scene.colRange(0, 512-dx).copyTo(frame.colRange(dx, 512));
+          if (dx) scene.colRange(512-dx, 512).copyTo(frame.colRange(0, dx));
+        }
+        source.setPixels(static_cast<std::size_t>(i), frame);
+      }
+      fe::Config config;
+      config.output.sphere = {true, false, true};
+      fe::ProcessOptions options;
+      if (fixed) options.fixed_frame_interval = 1;
+      const auto result = fe::processFrames(source, config, options);
+      REQUIRE(result.selected_frames.size() == (fixed ? 45U : 2U));
+      CHECK(std::abs(result.selected_frames.back().camera_from_reference(0, 2)
+                     - std::sin(24 * 2 * CV_PI / 512)) < 0.025);
+      if (fixed && gap) {
+        CHECK(cv::norm(result.selected_frames[6].camera_from_reference
+                       - result.selected_frames[static_cast<std::size_t>(6 + gap)].camera_from_reference) < 1e-8);
+      }
+    }
+  }
+}
+
+TEST_CASE("a uniform 360 panorama cannot manufacture motion") {
+  FakeFrameSource source{12, false, 128, 64};
+  fe::Config config;
+  config.output.sphere = {true, false, true};
+  const auto result = fe::processFrames(source, config, {});
+  REQUIRE(result.selected_frames.size() == 2);
+  CHECK(result.selected_frames.back().camera_from_reference == cv::Matx33d::eye());
+}
+
+TEST_CASE("small panoramas still provide enough points to estimate yaw") {
+  FakeFrameSource source{12, false, 128, 64};
+  cv::Mat scene(64, 128, CV_8UC3);
+  cv::RNG rng(23);
+  rng.fill(scene, cv::RNG::UNIFORM, 0, 256);
+  for (int i = 0; i < 12; ++i) {
+    cv::Mat frame(scene.size(), scene.type());
+    scene.colRange(0, 128-i).copyTo(frame.colRange(i, 128));
+    if (i) scene.colRange(128-i, 128).copyTo(frame.colRange(0, i));
+    source.setPixels(static_cast<std::size_t>(i), frame);
+  }
+  fe::Config config;
+  config.output.sphere = {true, false, true};
+  fe::ProcessOptions options;
+  options.fixed_frame_interval = 1;
+  const auto result = fe::processFrames(source, config, options);
+  CHECK(std::abs(result.selected_frames.back().camera_from_reference(0, 2)
+                 - std::sin(11 * 2 * CV_PI / 128)) < 0.06);
 }

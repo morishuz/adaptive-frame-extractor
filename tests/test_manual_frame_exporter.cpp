@@ -49,6 +49,7 @@ struct FakeSourceState {
   bool block_reads{};
   bool read_started{};
   bool release_read{};
+  bool panorama{};
   double seek_target{-1.0};
   std::vector<double> timestamps{2.75, 3.0, 3.25};
 };
@@ -57,8 +58,8 @@ class FakeSource final : public fe::FrameSource {
  public:
   explicit FakeSource(std::shared_ptr<FakeSourceState> state)
       : state_{std::move(state)} {
-    info_.width = 31;
-    info_.height = 19;
+    info_.width = state_->panorama ? 256 : 31;
+    info_.height = state_->panorama ? 128 : 19;
     info_.time_base = {1, 1000};
     info_.average_frame_rate = {4, 1};
     info_.duration_seconds = 4.0;
@@ -400,4 +401,28 @@ TEST_CASE("a corrected DJI sidecar updates a manual capture without replacing th
   CHECK(read(first.output_path).find("Exif") == std::string::npos);
   CHECK(capture(false).already_exists);
   CHECK(read(plain.output_path).find("Exif") == std::string::npos);
+}
+
+TEST_CASE("manual panoramas preserve GPano without reusing an untagged capture") {
+  TestDirectory output{"manual_panorama"};
+  const auto state = std::make_shared<FakeSourceState>();
+  state->panorama = true;
+  gui::ManualFrameExporter exporter{
+      [state](const std::filesystem::path&) { return std::make_unique<FakeSource>(state); }};
+  fe::OutputConfig config{fe::ImageFormat::png};
+  const auto capture = [&] {
+    REQUIRE(exporter.start(output.path / "panorama.mp4", output.path, 3.1, config));
+    auto snapshot = waitForTerminal(exporter);
+    REQUIRE(snapshot.phase == gui::ManualFrameExportPhase::complete);
+    return snapshot;
+  };
+  const auto plain = capture();
+  config.sphere.enabled = true;
+  const auto tagged = capture();
+  CHECK(tagged.output_path != plain.output_path);
+  CHECK_FALSE(tagged.already_exists);
+  std::ifstream f{tagged.output_path, std::ios::binary};
+  const std::string bytes{std::istreambuf_iterator<char>{f}, std::istreambuf_iterator<char>{}};
+  CHECK(bytes.find("GPano:ProjectionType") != std::string::npos);
+  CHECK(capture().already_exists);
 }

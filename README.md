@@ -63,7 +63,9 @@ takes priority. If the export stripped the tag, check the box manually.
 The CLI still requires `--360`.
 Adaptive selection fits rotation to DIS tracks on the sphere. Medium triggers
 at 3 degrees of residual parallax. Moving objects and stitching errors can
-also trigger frames. Fixed interval remains available.
+also trigger frames. When the tracker loses visual detail it holds the last
+orientation and pauses motion triggers. Rotation during a prolonged obstruction
+may be lost. Fixed interval remains available.
 
 - Panorama stills include GPano projection tags. GPS, capture time and camera
   model are opt-in and depend on what survived the video export.
@@ -76,7 +78,8 @@ also trigger frames. Fixed interval remains available.
 - **Stabilize 360 exports** visually aligns each region to its first frame.
   It can drift and does not level the horizon. Leave it off for footage
   already stabilized by the camera app. Preview and manual single-frame
-  capture still show the source.
+  capture still show the source. Manual panorama captures include GPano tags
+  and use a separate `_360` filename suffix.
 
 ```sh
 frame-extractor panorama.mp4 --360 --format tiff --output-dir output

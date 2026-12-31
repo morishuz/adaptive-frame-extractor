@@ -66,6 +66,7 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   CHECK(loaded.selection == gui::SelectionChoice::fixed);
   CHECK(loaded.frame_interval == 10);
   CHECK(gui::configForProject(loaded, {}).output.sphere == saved.sphere);
+  CHECK(gui::manualOutput(loaded).sphere == fe::SphericalConfig{true, false, false, 100});
   CHECK(loaded.image_format == fe::ImageFormat::tiff);
   CHECK(loaded.embed_metadata);
   CHECK(gui::manualOutput(loaded).embed_metadata);

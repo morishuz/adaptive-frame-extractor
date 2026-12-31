@@ -153,3 +153,50 @@ TEST_CASE("360 remapping handles partial strips and an unchanged reference") {
   const auto reference = fe::sphere::render(source, cv::Matx33d::eye(), nullptr, 100);
   CHECK(reference.data == source.data);
 }
+
+TEST_CASE("fractional longitude remains valid across a panorama seam") {
+  fe::Config config;
+  config.output.sphere.enabled = true;
+  fe::TrackingState state{{{0, 20}}, {{0, 20}}, {1}};
+  const auto diagnostics = fe::detail::applySampledFlow(state, {{{-0.25F, 0}}, {1}}, 128, 64, config);
+  CHECK(state.current_points.front().x == 127.75F);
+  CHECK(diagnostics.in_bounds_mask.front() == 1);
+  CHECK(state.alive_mask.front() == 1);
+}
+
+TEST_CASE("spherical fit recovers combined yaw pitch and roll") {
+  fe::Config config;
+  config.output.sphere.enabled = true;
+  const cv::Size size{1024, 512};
+  auto grid = fe::initializeTrackingState(size.width, size.height, config);
+  const cv::Matx33d yaw{0.8,0,0.6, 0,1,0, -0.6,0,0.8};
+  const cv::Matx33d pitch{1,0,0, 0,0.8,-0.6, 0,0.6,0.8};
+  const cv::Matx33d roll{0.8,-0.6,0, 0.6,0.8,0, 0,0,1};
+  const auto rotation = yaw * pitch * roll;
+  for (auto& p : grid.current_points) {
+    const auto q = fe::sphere::project(rotation * fe::sphere::bearing(p.x, p.y, size), size);
+    p = {static_cast<float>(q.x), static_cast<float>(q.y)};
+  }
+  double residual{};
+  const auto fit = fe::sphere::measure(grid, {grid.alive_mask}, size, 80, residual);
+  CHECK(cv::norm(fit - rotation) < 1e-5);
+  CHECK(residual < 0.001);
+}
+
+TEST_CASE("perspective views face the six cardinal directions and agree with rig rotations") {
+  cv::Mat rays(258, 516, CV_32FC3);
+  for (int y = 0; y < rays.rows; ++y)
+    for (int x = 0; x < rays.cols; ++x)
+      rays.at<cv::Vec3f>(y, x) = cv::Vec3f(fe::sphere::bearing(x, y, rays.size()));
+  const cv::Vec3d directions[]{{0,0,1}, {1,0,0}, {0,0,-1}, {-1,0,0}, {0,-1,0}, {0,1,0}};
+  for (std::size_t i = 0; i < fe::sphere::faces.size(); ++i) {
+    const auto& face = fe::sphere::faces[i];
+    CAPTURE(face.name);
+    const auto view = fe::sphere::render(rays, cv::Matx33d::eye(), &face, 100);
+    CHECK(cv::norm(cv::Vec3d(view.at<cv::Vec3f>(64, 64)) - directions[i]) < 0.01);
+    const auto [w,x,y,z] = face.quaternion;
+    const cv::Matx33d skew{0.,-double(z),double(y), double(z),0.,-double(x), -double(y),double(x),0.};
+    const auto camera = cv::Matx33d::eye() + 2.0 / (w*w+x*x+y*y+z*z) * (w*skew + skew*skew);
+    CHECK(cv::norm(camera * face.axes - cv::Matx33d::eye()) < 1e-10);
+  }
+}

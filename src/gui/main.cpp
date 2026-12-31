@@ -839,7 +839,7 @@ int runApplication(int argc, char** argv) {
           gui_config.output.sphere.enabled ? "Parallax (deg)" : "Motion",
           metric_history,
           &gui::MetricSample::motion_score,
-          gui_config.output.sphere.threshold(gui_config.trigger.main_threshold_analysis_px),
+          gui_config.output.sphere.selectionThreshold(gui_config.trigger.main_threshold_analysis_px),
           gui_config.visualization.motion_plot_color_rgb,
           gui_config.visualization,
           ImVec2{plot_width, plot_height});

@@ -33,14 +33,15 @@ bool finite(Point2f point) {
 }  // namespace
 
 TrackingState initializeTrackingState(int width, int height, const Config& config) {
-  const auto xs = gridAxis(
-      width,
-      config.sampling.grid_step_analysis_px,
-      config.sampling.min_margin_analysis_px);
-  const auto ys = gridAxis(
-      height,
-      config.sampling.grid_step_analysis_px,
-      config.sampling.min_margin_analysis_px);
+  int step = config.sampling.grid_step_analysis_px;
+  int margin = config.sampling.min_margin_analysis_px;
+  if (config.output.sphere.enabled) {
+    // Keep several latitude bands after excluding the poles, even on small previews.
+    step = std::min(step, std::max(1, height / 5));
+    margin = std::min(margin, step / 2);
+  }
+  const auto xs = gridAxis(width, step, margin);
+  const auto ys = gridAxis(height, step, margin);
 
   TrackingState state;
   state.origin_points.reserve(xs.size() * ys.size());
@@ -121,6 +122,18 @@ FlowStepDiagnostics detail::applySampledFlow(
     }
   }
 
+  if (config.output.sphere.enabled) {
+    // Longitude wraps continuously through the last fractional pixel.
+    for (std::size_t i = 0; i < state.current_points.size(); ++i) {
+      const auto p = state.current_points[i];
+      state.alive_mask[i] = static_cast<std::uint8_t>(
+          state.alive_mask[i] && sampled.valid_mask[i] && p.x >= 0
+          && p.x < static_cast<float>(current_width)
+          && p.y >= 0 && p.y <= static_cast<float>(current_height - 1));
+    }
+    return FlowStepDiagnostics{state.alive_mask};
+  }
+
   auto in_bounds = insideImage(state.current_points, current_width, current_height);
   const auto lost = beyondLostBorder(
       state.current_points,
@@ -175,8 +188,8 @@ FrameScores computeFrameScores(
 TriggerDecision decideTrigger(
     const FrameScores& scores,
     int frames_since_keyframe,
-    const TriggerConfig& config) {
-  const bool trigger_allowed = frames_since_keyframe >= config.min_frames_since_keyframe;
+    const TriggerConfig& config, bool reliable_motion) {
+  const bool trigger_allowed = reliable_motion && frames_since_keyframe >= config.min_frames_since_keyframe;
   std::vector<std::string> reasons;
   if (trigger_allowed && scores.global_score >= config.main_threshold_analysis_px) {
     reasons.emplace_back("main");

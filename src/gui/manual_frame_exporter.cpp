@@ -115,6 +115,7 @@ std::filesystem::path outputPath(
     if (frame.hdrColor()) filename << "_srgb";
     if (output.use16Bit(frame.source_bit_depth)) filename << "_16bit";
   }
+  if (output.sphere.enabled) filename << "_360";
   if (output.embed_metadata) filename << "_metadata";
   filename << '.' << toString(withHdr(image_format, false));
   return directory / filename.str();
@@ -253,9 +254,13 @@ class ManualFrameExporter::Impl {
       }
 
       output.validate();
-      const auto metadata = output.embed_metadata
+      auto metadata = output.embed_metadata
           ? MetadataTrack::load(input_video, source->info()).at(selected->ptsSeconds())
           : FrameMetadata{};
+      if (output.sphere.enabled && source->info().width != 2LL * source->info().height) {
+        throw std::invalid_argument("360 capture requires a 2:1 panorama");
+      }
+      metadata.panorama = output.sphere.enabled;
       const auto output_path = outputPath(frame_directory, *selected, output);
       // Always refresh metadata captures, including when a corrected sidecar removes a fix.
       const bool already_exists = existingRegularFile(output_path) && !output.embed_metadata;

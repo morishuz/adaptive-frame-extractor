@@ -88,7 +88,12 @@ struct SphericalConfig {
   int fov{100};
 
   // Preserve the density profile ratios. Medium (100 px) corresponds to 3 degrees.
-  [[nodiscard]] double threshold(double pixels) const { return enabled ? pixels * 0.03 : pixels; }
+  [[nodiscard]] double selectionThreshold(double pixels) const {
+    // Empirical profile scaling, independent of the analysis resolution.
+    constexpr double medium_degrees = 3.0;
+    constexpr double medium_pixels = 100.0;
+    return enabled ? pixels * (medium_degrees / medium_pixels) : pixels;
+  }
   bool operator==(const SphericalConfig&) const = default;
 };
 
