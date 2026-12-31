@@ -40,6 +40,7 @@ struct SelectedFrame {
   std::string timing_status;
   FrameScores scores{};
   std::size_t region_index{};
+  cv::Matx33d camera_from_reference{cv::Matx33d::eye()};
 
   [[nodiscard]] std::optional<double> ptsSeconds() const;
 };

@@ -45,6 +45,7 @@ TrackingState initializeTrackingState(int width, int height, const Config& confi
   TrackingState state;
   state.origin_points.reserve(xs.size() * ys.size());
   for (const float y : ys) {
+    if (config.output.sphere.enabled && (y < height * 0.125 || y >= height * 0.875)) continue;
     for (const float x : xs) {
       state.origin_points.push_back(Point2f{x, y});
     }
@@ -112,6 +113,11 @@ FlowStepDiagnostics detail::applySampledFlow(
       }
       state.current_points[index].x += step.x;
       state.current_points[index].y += step.y;
+      if (config.output.sphere.enabled) {
+        auto& x = state.current_points[index].x;
+        const auto width = static_cast<float>(current_width);
+        x -= std::floor(x / width) * width;
+      }
     }
   }
 

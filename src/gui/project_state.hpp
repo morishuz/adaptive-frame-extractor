@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace frame_extractor::gui {
@@ -22,10 +23,17 @@ struct ProjectState {
   bool group_keyframes_by_region{};
   double playhead_seconds{};
   std::vector<TimeRange> regions;
+  SphericalConfig sphere{};
+  bool projection_chosen{};
 };
+
+// Respect saved choices and edits made while the preview is loading.
+bool presetPanorama(ProjectState& project, std::string_view input, const VideoInfo& info);
 
 // The desktop UI offers finished outputs. Only the CLI uses automatic depth.
 [[nodiscard]] OutputConfig defaultOutput(ImageFormat format);
+// Reconcile only format and depth when the decoder reports source capabilities.
+bool reconcileColourMode(ProjectState& project, int source_depth, bool hdr);
 [[nodiscard]] OutputConfig manualOutput(const ProjectState& project);
 [[nodiscard]] const char* outputLabel(OutputConfig output);
 // First is the compatibility default. Last is the closest match to the source.

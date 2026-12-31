@@ -1,6 +1,7 @@
 #include "frame_extractor/processor.hpp"
 
 #include "frame_extractor/image_processing.hpp"
+#include "spherical.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -233,6 +234,8 @@ ProcessingResult processFrames(
     double first_timestamp_seconds{};
     std::size_t first_keyframe_index{};
     cv::Mat previous_gray;
+    cv::Mat reference_gray;
+    cv::Matx33d velocity{cv::Matx33d::eye()};
     TrackingState tracking;
     FlowStepDiagnostics diagnostics;
     cv::Ptr<cv::DISOpticalFlow> solver;
@@ -241,11 +244,18 @@ ProcessingResult processFrames(
     TriggerDecision current_trigger;
     std::string current_timing_status;
     int frames_since_keyframe{};
+    int tracked_steps{};
+    cv::Matx33d anchor{cv::Matx33d::eye()};
+    cv::Matx33d pose{cv::Matx33d::eye()};
   };
 
   std::optional<SegmentState> segment;
   const bool explicit_regions = !normalized_options.regions.empty();
   const bool fixed_selection = normalized_options.fixed_frame_interval.has_value();
+  const auto& spherical = config.output.sphere;
+  const bool track = !fixed_selection || spherical.stabilize;
+  auto trigger = config.trigger;
+  trigger.main_threshold_analysis_px = spherical.threshold(trigger.main_threshold_analysis_px);
   std::size_t next_region_index = 0U;
   bool seekable_regions = explicit_regions
       && source.info().exact_frame_indices_after_seek
@@ -263,7 +273,7 @@ ProcessingResult processFrames(
         std::move(reason),
         active.current_timing_status,
         active.current_scores,
-        active.region_index});
+        active.region_index, active.pose});
     const auto& selected = result.selected_frames.back();
     if (selected_frame_sink != nullptr) {
       const auto started = Clock::now();
@@ -337,7 +347,7 @@ ProcessingResult processFrames(
     const double timestamp = relativeTimestampSeconds(active.current_frame, source.info());
     active.first_decoded_frame_index = active.current_frame.decoded_frame_index;
     active.first_timestamp_seconds = timestamp;
-    if (!fixed_selection) {
+    if (track) {
       const auto analysis_started = Clock::now();
       active.previous_gray = prepareAnalysisGray(
           active.current_frame, config.target_analysis_area_px);
@@ -347,6 +357,7 @@ ProcessingResult processFrames(
       active.diagnostics.in_bounds_mask.assign(
           active.tracking.alive_mask.size(), std::uint8_t{1});
       active.solver = createDisFlow(config.dis);
+      if (spherical.enabled) active.reference_gray = active.previous_gray;
     }
     const auto initial_points = active.tracking.origin_points.size();
     active.current_scores = FrameScores{
@@ -384,19 +395,26 @@ ProcessingResult processFrames(
           frame.decoded_frame_index, timestamp, 0.0, 0U, 1.0};
       segment->current_trigger = TriggerDecision{
           triggered, triggered ? "fixed_interval" : "none", segment->frames_since_keyframe + 1};
-    } else {
+    }
+    if (track) {
       const auto analysis_started = Clock::now();
       auto current_gray = prepareAnalysisGray(frame, config.target_analysis_area_px);
       result.timings.analysis_preparation_seconds += elapsedSeconds(analysis_started);
       const auto flow_started = Clock::now();
       TrackingStepTimings tracking_timings;
-      segment->diagnostics = stepTracking(
-          segment->tracking,
-          segment->previous_gray,
-          current_gray,
-          *segment->solver,
-          config,
-          &tracking_timings);
+      if (spherical.enabled) {
+        // Compare directly to the keyframe so small tracking errors cannot accumulate.
+        // Predict the next rotation only to keep the remaining flow small for DIS.
+        const auto prediction = segment->velocity * segment->pose * segment->anchor.t();
+        const auto aligned = sphere::render(current_gray, prediction, nullptr, spherical.fov);
+        segment->tracking = initializeTrackingState(current_gray.cols, current_gray.rows, config);
+        segment->diagnostics = stepTracking(segment->tracking, segment->reference_gray,
+            aligned, *segment->solver, config, &tracking_timings);
+        sphere::mapToSource(segment->tracking, current_gray.size(), prediction);
+      } else {
+        segment->diagnostics = stepTracking(segment->tracking, segment->previous_gray,
+            current_gray, *segment->solver, config, &tracking_timings);
+      }
       flow_seconds = elapsedSeconds(flow_started);
       result.timings.dense_flow_seconds += tracking_timings.dense_flow_seconds;
       result.timings.point_sampling_seconds += tracking_timings.point_sampling_seconds;
@@ -407,10 +425,18 @@ ProcessingResult processFrames(
           frame.decoded_frame_index,
           timestamp,
           config);
-      segment->current_trigger = decideTrigger(
-          segment->current_scores,
-          segment->frames_since_keyframe + 1,
-          config.trigger);
+      if (spherical.enabled) {
+        const auto relative = sphere::measure(segment->tracking, segment->diagnostics,
+            current_gray.size(), config.scoring.percentile, segment->current_scores.global_score);
+        const auto prior = segment->pose;
+        if (segment->current_scores.in_bounds_points >= 6)
+          segment->pose = relative * segment->anchor;
+        segment->velocity = segment->pose * prior.t();
+      }
+      if (!fixed_selection) {
+        segment->current_trigger = decideTrigger(
+            segment->current_scores, segment->frames_since_keyframe + 1, trigger);
+      }
       result.timings.scoring_seconds += elapsedSeconds(scoring_started);
       segment->previous_gray = std::move(current_gray);
     }
@@ -433,13 +459,22 @@ ProcessingResult processFrames(
     if (segment->current_trigger.triggered) {
       ++result.trigger_count;
       selectCurrent(*segment, segment->current_trigger.displayReason());
-      if (!fixed_selection) {
-        segment->tracking = initializeTrackingState(
-            segment->previous_gray.cols, segment->previous_gray.rows, config);
-      }
       segment->frames_since_keyframe = 0;
     } else {
       ++segment->frames_since_keyframe;
+    }
+    // A large fixed export interval must not force a long visual pose baseline.
+    if (track) {
+      ++segment->tracked_steps;
+      const bool refresh = fixed_selection && (segment->tracked_steps >= 30 ||
+          segment->current_scores.in_bounds_ratio < 0.5);
+      if (segment->current_trigger.triggered || refresh) {
+        segment->anchor = segment->pose;
+        if (spherical.enabled) segment->reference_gray = segment->previous_gray;
+        segment->tracking = initializeTrackingState(
+            segment->previous_gray.cols, segment->previous_gray.rows, config);
+        segment->tracked_steps = 0;
+      }
     }
   };
 

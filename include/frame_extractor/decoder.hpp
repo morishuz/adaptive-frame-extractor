@@ -45,6 +45,7 @@ struct VideoInfo {
   std::optional<HdrColor> hdr_color{};
   int source_bit_depth{};
   std::string container_format{};
+  bool tagged_equirectangular{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
   [[nodiscard]] std::optional<double> estimatedDurationSeconds() const;

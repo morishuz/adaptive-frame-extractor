@@ -81,11 +81,23 @@ enum class ImageDepth { automatic, eight, sixteen };
   return preserve ? ImageFormat::png_hdr : ImageFormat::png;
 }
 
+struct SphericalConfig {
+  bool enabled{};
+  bool six_views{};
+  bool stabilize{};
+  int fov{100};
+
+  // Preserve the density profile ratios. Medium (100 px) corresponds to 3 degrees.
+  [[nodiscard]] double threshold(double pixels) const { return enabled ? pixels * 0.03 : pixels; }
+  bool operator==(const SphericalConfig&) const = default;
+};
+
 struct OutputConfig {
   ImageFormat image_format{ImageFormat::jpg};
 
   ImageDepth image_bit_depth{ImageDepth::automatic};
   bool embed_metadata{};
+  SphericalConfig sphere{};
 
   [[nodiscard]] constexpr bool use16Bit(int source_depth) const {
     if (isVideoFormat(image_format) || image_format == ImageFormat::jpg) {

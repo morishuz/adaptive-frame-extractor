@@ -30,6 +30,8 @@ struct FrameMetadata {
   std::optional<GpsFix> gps;
   std::optional<CaptureTime> captured;
 
+  bool panorama{};  // Structural XMP is independent of optional camera EXIF.
+
   [[nodiscard]] bool empty() const { return model.empty() && !gps && !captured; }
 };
 

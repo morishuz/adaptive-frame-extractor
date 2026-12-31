@@ -2,6 +2,7 @@
 #include "frame_extractor/tracking.hpp"
 
 #include "flow_sampling.hpp"
+#include "spherical.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -114,4 +115,41 @@ TEST_CASE("cancellation token supports event consumers") {
   CHECK_FALSE(token.isCancellationRequested());
   token.requestCancellation();
   CHECK(token.isCancellationRequested());
+}
+
+TEST_CASE("360 scoring removes yaw through the seam and retains local parallax") {
+  fe::Config config;
+  config.output.sphere.enabled = true;
+  auto state = fe::initializeTrackingState(1024, 512, config);
+  for (auto& point : state.current_points) point.x = std::fmod(point.x + 256.F, 1024.F);
+  fe::FlowStepDiagnostics diagnostics{state.alive_mask};
+  double residual{};
+  const auto rotation = fe::sphere::measure(state, diagnostics, {1024, 512}, 80, residual);
+  CHECK(residual < 0.001);
+  CHECK(rotation(0, 2) == Approx(1));
+  for (std::size_t i = 0; i < state.current_points.size(); i += 3)
+    state.current_points[i].y += 24;
+  fe::sphere::measure(state, diagnostics, {1024, 512}, 80, residual);
+  CHECK(residual > 3);
+}
+
+TEST_CASE("360 panorama sampling wraps longitude and preserves 16-bit values") {
+  cv::Mat source(128, 256, CV_16UC1);
+  cv::randu(source, 0, 65535);
+  const auto rotated = fe::sphere::render(source, fe::sphere::faces[1].axes, nullptr, 100);
+  CHECK(cv::norm(rotated.colRange(0,192), source.colRange(64,256), cv::NORM_INF) == 0);
+  CHECK(cv::norm(rotated.colRange(192,256), source.colRange(0,64), cv::NORM_INF) == 0);
+}
+
+TEST_CASE("360 remapping handles partial strips and an unchanged reference") {
+  // A half-turn about the forward axis reverses both panorama coordinates.
+  cv::Mat source(131, 262, CV_16UC3);
+  cv::randu(source, 0, 65535);
+  const cv::Matx33d roll{-1,0,0, 0,-1,0, 0,0,1};
+  const auto rotated = fe::sphere::render(source, roll, nullptr, 100);
+  cv::Mat expected;
+  cv::flip(source, expected, -1);
+  CHECK(cv::norm(rotated, expected, cv::NORM_INF) == 0);
+  const auto reference = fe::sphere::render(source, cv::Matx33d::eye(), nullptr, 100);
+  CHECK(reference.data == source.data);
 }

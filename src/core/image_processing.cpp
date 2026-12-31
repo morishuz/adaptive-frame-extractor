@@ -119,7 +119,16 @@ FlowStepDiagnostics stepTracking(
     const Config& config,
     TrackingStepTimings* timings) {
   const auto dense_flow_started = std::chrono::steady_clock::now();
-  const auto flow = computeForwardFlow(previous_gray, current_gray, solver);
+  cv::Mat flow;
+  if (config.output.sphere.enabled) {
+    constexpr int margin = 48;
+    cv::Mat previous, current;
+    cv::copyMakeBorder(previous_gray, previous, 0, 0, margin, margin, cv::BORDER_WRAP);
+    cv::copyMakeBorder(current_gray, current, 0, 0, margin, margin, cv::BORDER_WRAP);
+    flow = computeForwardFlow(previous, current, solver).colRange(margin, margin + current_gray.cols);
+  } else {
+    flow = computeForwardFlow(previous_gray, current_gray, solver);
+  }
   const double dense_flow_seconds = std::chrono::duration<double>(
       std::chrono::steady_clock::now() - dense_flow_started).count();
   const auto point_sampling_started = std::chrono::steady_clock::now();

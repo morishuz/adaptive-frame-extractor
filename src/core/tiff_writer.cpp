@@ -1,4 +1,5 @@
 #include "tiff_writer.hpp"
+#include "spherical.hpp"
 #include "exif_writer.hpp"
 #include "hdr.hpp"
 #include "icc_profile.hpp"
@@ -66,14 +67,24 @@ void writeTiff(const std::filesystem::path& path, const RenderedStill& image,
   const auto set = [&](ttag_t tag, auto... values) {
     if (!TIFFSetField(handle, tag, values...)) throw std::runtime_error("Cannot set TIFF field");
   };
+  if (metadata.panorama) {
+    const auto xmp = sphere::panoramaXmp(bgr.size());
+    set(TIFFTAG_XMLPACKET, static_cast<std::uint32_t>(xmp.size()), xmp.data());
+  }
   set(TIFFTAG_IMAGEWIDTH, static_cast<std::uint32_t>(bgr.cols));
   set(TIFFTAG_IMAGELENGTH, static_cast<std::uint32_t>(bgr.rows));
   set(TIFFTAG_SAMPLESPERPIXEL, 3);
   set(TIFFTAG_BITSPERSAMPLE, bgr.depth() == CV_16U ? 16 : 8);
   set(TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
   set(TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
-  set(TIFFTAG_COMPRESSION, COMPRESSION_LZW);
-  set(TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+  // LZW can cost seconds per 8K frame with little size reduction after
+  // tone mapping to 16-bit sRGB. Keep the original samples verbatim.
+  if (!isHdrFormat(format) && bgr.depth() == CV_16U) {
+    set(TIFFTAG_COMPRESSION, COMPRESSION_NONE);
+  } else {
+    set(TIFFTAG_COMPRESSION, COMPRESSION_LZW);
+    set(TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+  }
   set(TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(handle, 0));
   if (source_hdr) {
     const auto& profile = isHdrFormat(format) ? hdrProfile(*source_hdr) : srgbProfile();

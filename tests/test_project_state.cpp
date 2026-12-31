@@ -53,6 +53,7 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   gui::ProjectState saved;
   saved.selection = gui::SelectionChoice::fixed;
   saved.frame_interval = 10;
+  saved.sphere = {true, true, true, 105};
   saved.image_format = fe::ImageFormat::tiff;
   saved.embed_metadata = true;
   saved.image_bit_depth = fe::ImageDepth::eight;
@@ -64,6 +65,7 @@ TEST_CASE("per-video GUI project state round trips profiles and regions") {
   const auto loaded = store.load(input_video);
   CHECK(loaded.selection == gui::SelectionChoice::fixed);
   CHECK(loaded.frame_interval == 10);
+  CHECK(gui::configForProject(loaded, {}).output.sphere == saved.sphere);
   CHECK(loaded.image_format == fe::ImageFormat::tiff);
   CHECK(loaded.embed_metadata);
   CHECK(gui::manualOutput(loaded).embed_metadata);
@@ -189,4 +191,57 @@ TEST_CASE("desktop output choices match the source and always start in 8-bit SDR
       }
     }
   }
+}
+
+TEST_CASE("source colour reconciliation preserves 360 extraction and metadata") {
+  gui::ProjectState project;
+  project.sphere = {true, true, true, 105};
+  project.embed_metadata = true;
+  CHECK_FALSE(gui::reconcileColourMode(project, 8, false));
+  project.image_format = fe::ImageFormat::png_hdr;
+  project.image_bit_depth = fe::ImageDepth::sixteen;
+  REQUIRE(gui::reconcileColourMode(project, 8, false));
+  CHECK_FALSE(gui::reconcileColourMode(project, 8, false));
+  const auto config = gui::configForProject(project, {});
+  CHECK(config.output.image_format == fe::ImageFormat::png);
+  CHECK(config.output.image_bit_depth == fe::ImageDepth::eight);
+  CHECK(config.output.embed_metadata);
+  CHECK(config.output.sphere == fe::SphericalConfig{true, true, true, 105});
+}
+
+TEST_CASE("only tagged 2:1 MP4 still extraction gets a panorama preset") {
+  gui::ProjectState project;
+  fe::VideoInfo info{3840, 1920};
+  CHECK_FALSE(gui::presetPanorama(project, "wide.mp4", info));
+  info.tagged_equirectangular = true;
+  CHECK_FALSE(gui::presetPanorama(project, "wide.mov", info));
+  info.height = 2160;
+  CHECK_FALSE(gui::presetPanorama(project, "wide.mp4", info));
+  info.height = 1920;
+  project.image_format = fe::ImageFormat::mp4;
+  CHECK_FALSE(gui::presetPanorama(project, "wide.mp4", info));
+  project.image_format = fe::ImageFormat::png;
+  REQUIRE(gui::presetPanorama(project, "tagged.MP4", info));
+  CHECK(gui::configForProject(project, {}).output.sphere == fe::SphericalConfig{true, false, false, 100});
+  CHECK_FALSE(gui::presetPanorama(project, "tagged.MP4", info));
+}
+
+TEST_CASE("turning panorama off survives preview refresh and reopening the same video") {
+  const auto directory = std::filesystem::temp_directory_path() /
+      ("fe_projection_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const gui::ProjectStore store{directory};
+  fe::VideoInfo info{3840, 1920};
+  info.tagged_equirectangular = true;
+  gui::ProjectState project;
+  store.save("clip.mp4", project);
+  project = store.load("clip.mp4");
+  REQUIRE(gui::presetPanorama(project, "clip.mp4", info));
+  project.sphere = {};
+  project.projection_chosen = true;
+  CHECK_FALSE(gui::presetPanorama(project, "clip.mp4", info));
+  store.save("clip.mp4", project);
+  auto restored = store.load("clip.mp4");
+  CHECK_FALSE(gui::presetPanorama(restored, "clip.mp4", info));
+  CHECK_FALSE(restored.sphere.enabled);
+  std::filesystem::remove_all(directory);
 }

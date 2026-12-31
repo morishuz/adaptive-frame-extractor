@@ -116,7 +116,7 @@ ControlSidebarResult drawControlSidebar(
   ImGui::SetItemTooltip("Automatic uses hardware when available. Choose software for compatibility.");
   ImGui::EndDisabled();
 
-  ImGui::SeparatorText("Output options");
+  ImGui::SeparatorText("Options");
   ImGui::BeginDisabled(!view.controls_enabled);
   const auto formatLabel = [](ImageFormat format) {
     if (isVideoFormat(format)) return "MP4";
@@ -125,6 +125,7 @@ ControlSidebarResult drawControlSidebar(
   };
   const auto setOutput = [&](OutputConfig output) {
     project.image_format = output.image_format;
+    if (isVideoFormat(output.image_format)) project.sphere = {};
     project.image_bit_depth = output.image_bit_depth;
     result.project_changed = true;
   };
@@ -209,6 +210,24 @@ ControlSidebarResult drawControlSidebar(
     ImGui::TextDisabled("One silent video, 30 fps");
   } else {
     ImGui::BeginDisabled(!view.controls_enabled);
+    auto& sphere = project.sphere;
+    if (ImGui::Checkbox("360 panorama input (2:1 MP4)", &sphere.enabled)) {
+      project.projection_chosen = true;
+      if (!sphere.enabled) sphere = {};
+      result.project_changed = true;
+    }
+    ImGui::SetItemTooltip("Batch extraction from a stitched panorama.\nAdaptive selection discounts rotation, even when stabilization is off.");
+    if (sphere.enabled) {
+      if (ImGui::Checkbox("Six perspective views", &sphere.six_views)) result.project_changed = true;
+      if (sphere.six_views) {
+        ImGui::SetNextItemWidth(-1.0F);
+        if (ImGui::SliderInt("##Face FOV", &sphere.fov, 90, 120, "Field of view  %d deg",
+                             ImGuiSliderFlags_AlwaysClamp)) result.project_changed = true;
+        ImGui::SetItemTooltip("90 degrees tiles the sphere. Wider angles add overlap between views.");
+      }
+      if (ImGui::Checkbox("Stabilize 360 exports", &sphere.stabilize)) result.project_changed = true;
+      ImGui::SetItemTooltip("Keep exported views facing their initial directions in each region.\nThis does not change which frames are selected. Visual alignment may drift.");
+    }
     if (ImGui::Checkbox("Embed GPS and camera metadata", &project.embed_metadata)) {
       result.project_changed = true;
     }

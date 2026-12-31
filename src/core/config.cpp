@@ -250,7 +250,8 @@ Config loadConfig(const std::filesystem::path& path) {
        "points_plot_color_rgb",
        "threshold_line_color_rgb",
        "trigger_line_color_rgb"});
-  validateKeys(output, "output", {"image_format", "image_bit_depth", "embed_metadata"});
+  validateKeys(output, "output", {"image_format", "image_bit_depth", "embed_metadata",
+      "equirectangular", "six_views", "stabilize", "fov"});
 
   config.target_analysis_area_px = integerAtLeast(
       root, "target_analysis_area_px", config.target_analysis_area_px, 1);
@@ -314,6 +315,10 @@ Config loadConfig(const std::filesystem::path& path) {
     config.output.image_bit_depth = parseImageDepth(output["image_bit_depth"].as<std::string>());
   }
   config.output.embed_metadata = scalarOr<bool>(output, "embed_metadata", false);
+  config.output.sphere = {scalarOr<bool>(output, "equirectangular", false),
+                          scalarOr<bool>(output, "six_views", false),
+                          scalarOr<bool>(output, "stabilize", false),
+                          scalarOr<int>(output, "fov", 100)};
   config.output.validate();
   return config;
 }
@@ -351,6 +356,12 @@ std::string dumpConfigYaml(const Config& config) {
       config.visualization.threshold_line_color_rgb);
   visualization["trigger_line_color_rgb"] = colorNode(config.visualization.trigger_line_color_rgb);
 
+  if (config.output.sphere.enabled) {
+    root["output"]["equirectangular"] = true;
+    root["output"]["six_views"] = config.output.sphere.six_views;
+    root["output"]["stabilize"] = config.output.sphere.stabilize;
+    root["output"]["fov"] = config.output.sphere.fov;
+  }
   root["output"]["image_bit_depth"] = toString(config.output.image_bit_depth);
   root["output"]["embed_metadata"] = config.output.embed_metadata;
   root["output"]["image_format"] = toString(config.output.image_format);
@@ -392,6 +403,12 @@ std::string toString(ImageDepth depth) {
 }
 
 void OutputConfig::validate() const {
+  if (sphere.enabled && isVideoFormat(image_format))
+    throw std::invalid_argument("360 extraction requires JPEG, PNG or TIFF output");
+  if (!sphere.enabled && (sphere.six_views || sphere.stabilize))
+    throw std::invalid_argument("Six views and stabilization require equirectangular input");
+  if (sphere.fov < 90 || sphere.fov > 120)
+    throw std::invalid_argument("360 field of view must be 90 to 120 degrees");
   if (image_bit_depth == ImageDepth::automatic) return;
   if (isVideoFormat(image_format)) {
     throw std::invalid_argument("Image bit depth does not apply to MP4");

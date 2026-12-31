@@ -7,6 +7,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <opencv2/imgcodecs.hpp>
+#include <tiffio.h>
+#include <memory>
 
 #include <chrono>
 #include <filesystem>
@@ -520,5 +522,52 @@ TEST_CASE("atomic image writer validates paths without damaging existing output"
   png_writer.writeAtomically(uppercase, {frame, {}});
   CHECK_FALSE(cv::imread(uppercase.string(), cv::IMREAD_COLOR).empty());
 
+  std::filesystem::remove_all(base);
+}
+
+TEST_CASE("360 output tags panoramas and groups six calibrated views by direction") {
+  const auto base = std::filesystem::temp_directory_path() /
+      ("fe_sphere_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const cv::Mat frame(64, 128, CV_8UC3, cv::Scalar{12, 20, 30});
+  const auto result = sampleResult();
+  for (auto format : {fe::ImageFormat::jpg, fe::ImageFormat::png, fe::ImageFormat::tiff}) {
+    for (bool views : {false, true}) {
+      fe::Config config;
+      config.output.image_format = format;
+      config.output.sphere = {true, views, false, 105};
+      fe::RunOutputWriter writer{base, config};
+      for (const auto& selected : result.selected_frames) writer.onFrameSelected(selected, frame);
+      writer.finalize("input.mp4", {}, {128,64}, result, std::chrono::duration<double>{0.1});
+      const auto& paths = writer.paths();
+      CHECK(std::filesystem::exists(paths.run_dir / "rig_config.json") == views);
+      const auto manifest = readText(paths.manifest_path);
+      CHECK(manifest.find("parallax_deg") != std::string::npos);
+      std::size_t count = 0;
+      for (const auto& entry : std::filesystem::recursive_directory_iterator(paths.keyframe_dir)) {
+        if (!entry.is_regular_file()) continue;
+        ++count;
+        const auto relative = entry.path().lexically_relative(paths.run_dir).generic_string();
+        CHECK(manifest.find(relative) != std::string::npos);
+        CHECK((readText(entry.path()).find("GPano:ProjectionType") != std::string::npos) == !views);
+        const auto expected = views ? cv::Size(32, 32) : frame.size();
+        if (fe::isTiff(format)) {
+          // The bundled OpenCV may be built without its TIFF codec.
+          std::unique_ptr<TIFF, decltype(&TIFFClose)> tif{
+              TIFFOpen(entry.path().string().c_str(), "r"), TIFFClose};
+          REQUIRE(tif != nullptr);
+          std::uint32_t width{}, height{}, length{};
+          void* packet{};
+          REQUIRE(TIFFGetField(tif.get(), TIFFTAG_IMAGEWIDTH, &width));
+          REQUIRE(TIFFGetField(tif.get(), TIFFTAG_IMAGELENGTH, &height));
+          CHECK(width == static_cast<std::uint32_t>(expected.width));
+          CHECK(height == static_cast<std::uint32_t>(expected.height));
+          CHECK((TIFFGetField(tif.get(), TIFFTAG_XMLPACKET, &length, &packet) != 0) == !views);
+        } else {
+          CHECK(cv::imread(entry.path().string()).size() == expected);
+        }
+      }
+      CHECK(count == result.selected_frames.size() * (views ? 6U : 1U));
+    }
+  }
   std::filesystem::remove_all(base);
 }

@@ -327,7 +327,7 @@ TEST_CASE("JPEG embeds an sRGB ICC profile only for tone-mapped HDR sources") {
   }
 }
 
-TEST_CASE("PNG and LZW TIFF keep identical samples and label only HDR and tone-mapped images") {
+TEST_CASE("PNG and TIFF keep identical samples and label only HDR and tone-mapped images") {
   for (const auto* name : {"planar_10bit_ffv1.mkv", "planar_12bit_ffv1.mkv",
                            "cfr_h264.mp4", "arib-std-b67.mkv", "smpte2084.mkv"}) {
     CAPTURE(name);
@@ -377,7 +377,10 @@ TEST_CASE("PNG and LZW TIFF keep identical samples and label only HDR and tone-m
           REQUIRE(TIFFGetField(file.get(), TIFFTAG_BITSPERSAMPLE, &bits));
           REQUIRE(TIFFGetField(file.get(), TIFFTAG_COMPRESSION, &compression));
           REQUIRE(bits == (sixteen ? 16 : 8));
-          CHECK(compression == COMPRESSION_LZW);
+          const bool uncompressed = !preserve && sixteen;
+          CHECK(compression == (uncompressed ? COMPRESSION_NONE : COMPRESSION_LZW));
+          const auto summary = readText(run.output_paths->summary_path);
+          CHECK(summary.find(uncompressed ? "uncompressed" : "LZW compression") != std::string::npos);
           std::uint32_t size{};
           void* data{};
           const bool tagged = TIFFGetField(file.get(), TIFFTAG_ICCPROFILE, &size, &data) != 0;

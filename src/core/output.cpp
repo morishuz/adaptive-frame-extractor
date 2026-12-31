@@ -3,6 +3,8 @@
 
 #include "async_image_writer.hpp"
 #include "run_files.hpp"
+#include "spherical.hpp"
+#include "frame_extractor/detail/atomic_output_file.hpp"
 #include "video_writer.hpp"
 
 #include <chrono>
@@ -108,12 +110,30 @@ void RunOutputWriter::onDecodedFrameSelected(
     throw std::runtime_error("keyframes must be written in sequential index order");
   }
   if (image_writer_) {
-    const auto image = renderStill(frame, output_);
+    auto image = renderStill(frame, output_);
     const auto path = paths_.run_dir / detail::keyframeRelativePath(
         selected, output_.image_format, options_.group_keyframes_by_region);
     auto metadata = output_.embed_metadata ? metadata_.at(selected.ptsSeconds()) : FrameMetadata{};
     if (output_.embed_metadata && !metadata.gps) ++missing_gps_;
-    image_writer_->enqueue(path, image, std::move(metadata));
+    const auto& mode = output_.sphere;
+    if (mode.enabled && image.bgr.cols != 2 * image.bgr.rows)
+      throw std::invalid_argument("Expected a full 2:1 panorama");
+    const auto transform = mode.stabilize ? selected.camera_from_reference : cv::Matx33d::eye();
+    if (mode.six_views) {
+      if (enqueued_frames_ == 0) {
+        detail::writeTextAtomically(paths_.run_dir / "rig_config.json",
+                                    sphere::rig(image.bgr.cols, mode.fov));
+      }
+      for (const auto& face : sphere::faces) {
+        const auto target = paths_.keyframe_dir / face.name / path.lexically_relative(paths_.keyframe_dir);
+        image_writer_->enqueue(target, {sphere::render(image.bgr, transform, &face, mode.fov),
+                                        image.source_hdr}, metadata);
+      }
+    } else {
+      metadata.panorama = mode.enabled;
+      if (mode.stabilize) image.bgr = sphere::render(image.bgr, transform, nullptr, mode.fov);
+      image_writer_->enqueue(path, image, std::move(metadata));
+    }
   } else if (isHdrFormat(output_.image_format)) {
     video_writer_->appendHdr(frame);
   } else {
@@ -153,7 +173,7 @@ std::chrono::duration<double> RunOutputWriter::finalize(
     image_writer_->finish();
   }
   const auto written = image_writer_ ? image_writer_->writtenCount() : enqueued_frames_;
-  if (written != result.selected_frames.size()) {
+  if (written != result.selected_frames.size() * (output_.sphere.six_views ? 6U : 1U)) {
     throw std::runtime_error("written keyframe count does not match processing result");
   }
 

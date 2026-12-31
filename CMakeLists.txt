@@ -112,6 +112,7 @@ add_library(frame_extractor_core
   src/core/render.cpp
   src/core/run_files.cpp
   src/core/tiff_writer.cpp
+  src/core/spherical.cpp
   src/core/tracking.cpp
   src/core/video_writer.cpp
 )

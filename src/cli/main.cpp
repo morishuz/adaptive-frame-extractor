@@ -32,6 +32,10 @@ struct CliOptions {
   std::optional<fe::ImageFormat> format;
   std::optional<fe::ImageDepth> depth;
   bool embed_metadata{};
+  bool spherical{};
+  bool six_views{};
+  bool stabilize{};
+  std::optional<int> fov;
   bool software_only{};
 };
 
@@ -79,6 +83,10 @@ void printUsage(std::ostream& output) {
       << "  --software-only         Disable hardware video decoding for this run\n"
       << "  --bit-depth DEPTH       auto, 8 or 16 for PNG and TIFF (default auto)\n"
       << "  --format FORMAT         jpg, png, png_hdr, tiff, tiff_hdr, mp4, or mp4_hdr (HDR requires HLG/PQ)\n"
+      << "  --360                   Stitched 2:1 MP4, spherical parallax selection and still export\n"
+      << "  --six-views             Export six perspective views per 360 keyframe\n"
+      << "  --fov N                 Shared field of view, 90 to 120 degrees (default 100)\n"
+      << "  --stabilize             Align 360 exports visually to each region start\n"
       << "  --embed-metadata        Include GPS, capture time and camera model in stills\n"
       << "  --frame-interval N      Select every Nth frame instead of adaptive selection\n"
       << "  --start-frame N         First presentation-frame index (default: 0)\n"
@@ -119,6 +127,16 @@ CliOptions parseArguments(int argc, char** argv) {
       options.output_dir = requireValue(index, argc, argv, argument);
     } else if (argument == "--software-only") {
       options.software_only = true;
+    } else if (argument == "--360") {
+      options.spherical = true;
+    } else if (argument == "--six-views") {
+      options.six_views = true;
+    } else if (argument == "--stabilize") {
+      options.stabilize = true;
+    } else if (argument == "--fov") {
+      const auto fov = parseNonnegative(requireValue(index, argc, argv, argument), argument, false);
+      if (fov < 90 || fov > 120) throw std::invalid_argument("--fov requires 90 to 120 degrees");
+      options.fov = static_cast<int>(fov);
     } else if (argument == "--embed-metadata") {
       options.embed_metadata = true;
     } else if (argument == "--bit-depth") {
@@ -253,6 +271,12 @@ int main(int argc, char** argv) {
     }
     if (options.depth) config.output.image_bit_depth = *options.depth;
     if (options.embed_metadata) config.output.embed_metadata = true;
+    auto& sphere = config.output.sphere;
+    if (options.spherical) sphere.enabled = true;
+    if (options.six_views) sphere.six_views = true;
+    if (options.stabilize) sphere.stabilize = true;
+    if (options.fov && !sphere.six_views) throw std::invalid_argument("--fov requires --six-views");
+    if (options.fov) sphere.fov = *options.fov;
     config.output.validate();
     fe::CancellationToken cancellation;
     TerminalObserver observer;

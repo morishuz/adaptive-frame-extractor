@@ -459,12 +459,11 @@ int runApplication(int argc, char** argv) {
     if (scrubber_snapshot.video_info) {
       scrubber_video_info = scrubber_snapshot.video_info;
       if (!scrubber_snapshot.loading) {
-        const auto choices = gui::outputChoices(project.image_format,
-            scrubber_video_info->source_bit_depth, scrubber_video_info->hdr_color.has_value());
-        if (std::ranges::find(choices, gui_config.output) == choices.end()) {
-          gui_config.output = choices.front();
-          project.image_format = gui_config.output.image_format;
-          project.image_bit_depth = gui_config.output.image_bit_depth;
+        const bool panorama_changed = gui::presetPanorama(project, input_video, *scrubber_video_info);
+        const bool colour_changed = gui::reconcileColourMode(
+            project, scrubber_video_info->source_bit_depth, scrubber_video_info->hdr_color.has_value());
+        if (panorama_changed || colour_changed) {
+          gui_config = gui::configForProject(project, profile_configs->forSelection(project.selection));
           markProjectDirty();
         }
       }
@@ -837,10 +836,10 @@ int runApplication(int argc, char** argv) {
           1.0F, (ImGui::GetContentRegionAvail().x - plot_gap) * 0.5F);
       gui::drawMetricPlot(
           "Motion history",
-          "Motion",
+          gui_config.output.sphere.enabled ? "Parallax (deg)" : "Motion",
           metric_history,
           &gui::MetricSample::motion_score,
-          gui_config.trigger.main_threshold_analysis_px,
+          gui_config.output.sphere.threshold(gui_config.trigger.main_threshold_analysis_px),
           gui_config.visualization.motion_plot_color_rgb,
           gui_config.visualization,
           ImVec2{plot_width, plot_height});

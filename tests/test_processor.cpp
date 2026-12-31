@@ -83,6 +83,8 @@ class FakeFrameSource final : public fe::FrameSource {
     }
   }
 
+  void setPixels(std::size_t index, cv::Mat image) { frames_.at(index).bgr = std::move(image); }
+
   void clearPresentationTimestamps() {
     for (auto& frame : frames_) {
       frame.pts.reset();
@@ -574,4 +576,31 @@ TEST_CASE("invalid time regions and fixed intervals fail clearly") {
   CHECK_THROWS_AS(
       fe::processFrames(second_source, testConfig(), invalid_interval),
       std::invalid_argument);
+}
+
+TEST_CASE("360 tracking follows a turn across the seam before triggering on parallax") {
+  FakeFrameSource source{37, false, 512, 256};
+  cv::Mat scene(256, 512, CV_8UC3);
+  cv::RNG rng(314159);
+  rng.fill(scene, cv::RNG::UNIFORM, 0, 256);
+  for (int i = 0; i < 37; ++i) {
+    cv::Mat image(scene.size(), scene.type());
+    for (int y = 0; y < scene.rows; ++y) {
+      const int shift = (i * 6 + (y < 128 ? std::max(0, i - 30) * 3 : 0)) % scene.cols;
+      const auto row = scene.row(y);
+      row.colRange(0, scene.cols - shift).copyTo(image.row(y).colRange(shift, scene.cols));
+      if (shift) row.colRange(scene.cols - shift, scene.cols).copyTo(image.row(y).colRange(0, shift));
+    }
+    source.setPixels(static_cast<std::size_t>(i), image);
+  }
+  fe::Config config;
+  config.output.sphere = {true, true, true, 100};
+  config.sampling.grid_step_analysis_px = 16;
+  const auto result = fe::processFrames(source, config, {});
+  REQUIRE(result.selected_frames.size() >= 3);
+  const auto& motion = result.selected_frames[1];
+  CHECK(motion.decoded_frame_index > 30);
+  CHECK(motion.decoded_frame_index < 36);
+  CHECK(motion.selection_reason == "motion");
+  CHECK(motion.camera_from_reference(0, 2) > 0.4);
 }

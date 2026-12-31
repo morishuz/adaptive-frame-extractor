@@ -2,6 +2,7 @@
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
 #include "exif_writer.hpp"
+#include "spherical.hpp"
 #include "icc_profile.hpp"
 #include "tiff_writer.hpp"
 
@@ -64,6 +65,31 @@ void tagSrgbJpeg(std::vector<unsigned char>& jpeg) {
   jpeg.insert(jpeg.begin() + static_cast<std::ptrdiff_t>(offset), segment.begin(), segment.end());
 }
 
+void tagPanorama(std::vector<unsigned char>& data, ImageFormat format, cv::Size size) {
+  const auto xmp = sphere::panoramaXmp(size);
+  if (format == ImageFormat::jpg) {
+    constexpr char id[] = "http://ns.adobe.com/xap/1.0/";
+    std::vector<unsigned char> app{0xff, 0xe1, 0, 0};
+    app.insert(app.end(), id, id + sizeof(id));
+    app.insert(app.end(), xmp.begin(), xmp.end());
+    AV_WB16(app.data() + 2, static_cast<std::uint16_t>(app.size() - 2));
+    const auto start = AV_RB16(data.data() + 2) == 0xffe0 ? 4U + AV_RB16(data.data() + 4) : 2U;
+    data.insert(data.begin() + start, app.begin(), app.end());
+  } else {
+    constexpr char key[] = "iTXtXML:com.adobe.xmp";
+    std::vector<unsigned char> chunk(4);
+    chunk.insert(chunk.end(), key, key + sizeof(key));
+    chunk.insert(chunk.end(), 4, 0);  // uncompressed, no language or translated keyword
+    chunk.insert(chunk.end(), xmp.begin(), xmp.end());
+    AV_WB32(chunk.data(), static_cast<std::uint32_t>(chunk.size() - 8));
+    const auto crc = av_crc(av_crc_get_table(AV_CRC_32_IEEE_LE), 0xffffffffU,
+                            chunk.data() + 4, chunk.size() - 4);
+    chunk.resize(chunk.size() + 4);
+    AV_WB32(chunk.data() + chunk.size() - 4, crc ^ 0xffffffffU);
+    data.insert(data.begin() + 33, chunk.begin(), chunk.end());
+  }
+}
+
 bool extensionMatches(
     const std::filesystem::path& path,
     ImageFormat format) {
@@ -87,7 +113,8 @@ ImageFileWriter::ImageFileWriter(
           ? std::vector<int>{cv::IMWRITE_JPEG_QUALITY, settings.jpeg_quality}
           : std::vector<int>{
                 cv::IMWRITE_PNG_COMPRESSION,
-                settings.png_compression_level}} {}
+                settings.png_compression_level,
+                cv::IMWRITE_PNG_STRATEGY, cv::IMWRITE_PNG_STRATEGY_RLE}} {}
 
 void ImageFileWriter::writeAtomically(
     const std::filesystem::path& path,
@@ -143,6 +170,7 @@ void ImageFileWriter::writeAtomically(
     } else if (source_hdr && format_ == ImageFormat::jpg) {
       tagSrgbJpeg(encoded);
     }
+    if (metadata.panorama) tagPanorama(encoded, format_, frame_bgr.size());
     std::ofstream output{output_file.temporaryPath(), std::ios::binary};
     output.write(
         reinterpret_cast<const char*>(encoded.data()),

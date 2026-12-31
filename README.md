@@ -36,7 +36,9 @@ You'll find it in `manual_frames/`.
 ## Output
 
 - **JPEG** keeps file sizes small.
-- **PNG** and **TIFF** save lossless images.
+- **PNG** and **TIFF** save lossless images. TIFF uses LZW compression for
+  8-bit SDR and 16-bit HDR. For 16-bit SDR it saves uncompressed RGB for speed
+  (about 169 MiB per 7680 × 3840 frame). Choose PNG to save disk space.
 - **MP4** combines the selected frames into one silent 30 fps video.
 
 The app defaults to **8-bit SDR**. For higher bit depths or HDR, check
@@ -48,6 +50,38 @@ timestamps in `keyframes.csv`.
 **Embed GPS and camera metadata** adds the camera model, capture time and
 available GPS coordinates to stills. GPS can come from DJI or GoPro footage
 or a matching DJI `.SRT` file. This is off by default to keep locations private.
+
+## 360° batch extraction
+
+Export a **stitched, monoscopic 2:1 equirectangular MP4** from the camera app.
+Keep the full sphere. A reframed flat video, stereo pair or unstitched lens
+recording won't work. The aspect ratio alone can't verify the projection.
+
+Choose JPEG, PNG or TIFF. The desktop app checks **360 panorama input (2:1 MP4)**
+automatically for supported MP4s with equirectangular metadata. Your saved choice
+takes priority. If the export stripped the tag, check the box manually.
+The CLI still requires `--360`.
+Adaptive selection fits rotation to DIS tracks on the sphere. Medium triggers
+at 3 degrees of residual parallax. Moving objects and stitching errors can
+also trigger frames. Fixed interval remains available.
+
+- Panorama stills include GPano projection tags. GPS, capture time and camera
+  model are opt-in and depend on what survived the video export.
+- **Six perspective views** writes front, right, back, left, up and down folders
+  under `keyframes/`. Each square is one quarter of the panorama width. A shared
+  100° field of view provides 10° overlap along neighboring centerlines.
+  Use `keyframes/` as the COLMAP image root and apply `rig_config.json` with
+  the [rig configurator](https://colmap.github.io/rigs.html). Each group
+  shares a camera center. The CSV has one row per image and scores in degrees.
+- **Stabilize 360 exports** visually aligns each region to its first frame.
+  It can drift and does not level the horizon. Leave it off for footage
+  already stabilized by the camera app. Preview and manual single-frame
+  capture still show the source.
+
+```sh
+frame-extractor panorama.mp4 --360 --format tiff --output-dir output
+frame-extractor panorama.mp4 --360 --six-views --fov 105 --stabilize --output-dir output
+```
 
 ## Command-line interface
 

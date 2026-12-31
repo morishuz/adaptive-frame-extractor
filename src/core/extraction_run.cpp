@@ -4,6 +4,8 @@
 #include "extraction_source.hpp"
 
 #include <chrono>
+#include <algorithm>
+#include <cctype>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -75,12 +77,23 @@ ExtractionRunResult detail::runExtractionWithSource(
   std::unique_ptr<RunOutputWriter> writer;
 
   try {
+    if (request.config.output.sphere.enabled) {
+      request.config.output.validate();
+      auto ext = request.input_video.extension().string();
+      std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (ext != ".mp4") throw std::invalid_argument("360 input requires a stitched 2:1 MP4");
+    }
     auto decoder = source_factory(request);
     if (!decoder) {
       throw std::runtime_error("Extraction source factory returned no source");
     }
     outcome.video_info = decoder->info();
 
+    if (request.config.output.sphere.enabled &&
+        (decoder->info().width != 2 * decoder->info().height ||
+         decoder->info().width < 128 || decoder->info().width >= 32767)) {
+      throw std::invalid_argument("360 input requires a 2:1 equirectangular MP4 (128 to 32766 pixels wide)");
+    }
     if (isHdrFormat(request.config.output.image_format) && !outcome.video_info->hdr_color) {
       throw std::invalid_argument("HDR export requires an HLG or PQ video");
     }
@@ -193,7 +206,8 @@ ExtractionRunResult runExtraction(
   return detail::runExtractionWithSource(
       std::move(request),
       [](const ExtractionRunRequest& source_request) {
-        const bool adaptive = !source_request.process_options.fixed_frame_interval;
+        const bool adaptive = !source_request.process_options.fixed_frame_interval
+            || source_request.config.output.sphere.stabilize;
         return std::make_unique<VideoDecoder>(
             source_request.input_video,
             VideoDecoderOptions{

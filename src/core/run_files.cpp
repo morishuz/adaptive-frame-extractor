@@ -1,5 +1,6 @@
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "run_files.hpp"
+#include "spherical.hpp"
 
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/detail/atomic_output_file.hpp"
@@ -252,23 +253,32 @@ std::string regionDirectoryName(std::size_t region_index) {
 
 std::string buildManifest(
     const ProcessingResult& result,
-    ImageFormat image_format,
+    OutputConfig output,
     bool group_keyframes_by_region) {
   std::ostringstream manifest;
   manifest << "filename,keyframe_index,source_frame_index,region_index,pts,pos_seconds_raw,"
-              "timing_status,selection_reason,motion_score_px,in_bounds_ratio\n";
+              "timing_status,selection_reason,"
+           << (output.sphere.enabled ? "parallax_deg" : "motion_score_px") << ",in_bounds_ratio\n";
   for (const auto& selected : result.selected_frames) {
     const auto relative = keyframeRelativePath(
-        selected, image_format, group_keyframes_by_region).generic_string();
-    manifest << csvEscape(relative) << ',' << selected.keyframe_index << ','
-             << selected.decoded_frame_index << ',' << selected.region_index << ','
-             << optionalInteger(selected.pts) << ',';
-    if (const auto seconds = selected.ptsSeconds()) {
-      manifest << formatDouble(*seconds);
+        selected, output.image_format, group_keyframes_by_region);
+    const auto writeRow = [&](const std::filesystem::path& path) {
+      manifest << csvEscape(path.generic_string()) << ',' << selected.keyframe_index << ','
+               << selected.decoded_frame_index << ',' << selected.region_index << ','
+               << optionalInteger(selected.pts) << ',';
+      if (const auto seconds = selected.ptsSeconds()) {
+        manifest << formatDouble(*seconds);
+      }
+      manifest << ',' << selected.timing_status << ',' << csvEscape(selected.selection_reason)
+               << ',' << formatDouble(selected.scores.global_score) << ','
+               << formatDouble(selected.scores.in_bounds_ratio) << '\n';
+    };
+    if (output.sphere.six_views) {
+      for (const auto& face : sphere::faces)
+        writeRow(std::filesystem::path{"keyframes"} / face.name / relative.lexically_relative("keyframes"));
+    } else {
+      writeRow(relative);
     }
-    manifest << ',' << selected.timing_status << ',' << csvEscape(selected.selection_reason)
-             << ',' << formatDouble(selected.scores.global_score) << ','
-             << formatDouble(selected.scores.in_bounds_ratio) << '\n';
   }
   return manifest.str();
 }
@@ -377,7 +387,10 @@ std::string buildSummary(
         static_cast<double>(result.selected_frames.size()) / 30.0));
   } else if (isTiff(image_format)) {
     summary.field("Image format", isHdrFormat(image_format)
-        ? "TIFF, 16-bit HDR, ICC profile, LZW compression" : "TIFF, LZW compression");
+        ? "TIFF, 16-bit HDR, ICC profile, LZW compression"
+        : !output.use16Bit(video_info.source_bit_depth) ? "TIFF, LZW compression"
+        : video_info.hdr_color ? "TIFF, 16-bit SDR, ICC profile, uncompressed"
+                               : "TIFF, 16-bit SDR, uncompressed");
   } else if (image_format == ImageFormat::jpg) {
     summary.field(
         "Image format",
@@ -389,8 +402,15 @@ std::string buildSummary(
             ? "PNG, 16-bit HDR, compression level " : "PNG, compression level "}
             + std::to_string(encoding_settings.png_compression_level));
   }
+  if (output.sphere.enabled) {
+    summary.field("360 projection", output.sphere.six_views
+        ? "Six pinhole views, FOV " + std::to_string(output.sphere.fov) + " degrees"
+        : "Equirectangular");
+    summary.field("Visual stabilization", yesNo(output.sphere.stabilize));
+  }
   summary.field(
       "Keyframe layout",
+      output.sphere.six_views ? "One directory per view" :
       isVideoFormat(image_format) ? "One video in selection order"
           : group_keyframes_by_region ? "One directory per region" : "Single directory");
   summary.field(
@@ -560,7 +580,7 @@ void writeRunReports(
     const ImageEncodingSettings& encoding_settings,
     std::string_view failure_message) {
   const auto manifest = buildManifest(
-      result, output.image_format, group_keyframes_by_region);
+      result, output, group_keyframes_by_region);
   const auto summary = buildSummary(
       input_video,
       process_options,

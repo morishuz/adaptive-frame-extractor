@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
@@ -56,6 +57,27 @@ SelectionChoice parseSelection(const std::string& value) {
 
 OutputConfig defaultOutput(ImageFormat format) {
   return outputChoices(format, 0, false).front();
+}
+
+bool presetPanorama(ProjectState& project, std::string_view input, const VideoInfo& info) {
+  if (project.projection_chosen || project.sphere.enabled || !info.tagged_equirectangular ||
+      isVideoFormat(project.image_format) || info.width < 128 || info.width >= 32767 ||
+      info.width != 2LL * info.height) return false;
+  auto extension = pathFromUtf8(input).extension().string();
+  std::ranges::transform(extension, extension.begin(),
+                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (extension != ".mp4") return false;
+  project.sphere.enabled = true;
+  return true;
+}
+
+bool reconcileColourMode(ProjectState& project, int source_depth, bool hdr) {
+  const auto choices = outputChoices(project.image_format, source_depth, hdr);
+  const OutputConfig colour{project.image_format, project.image_bit_depth};
+  if (std::ranges::find(choices, colour) != choices.end()) return false;
+  project.image_format = choices.front().image_format;
+  project.image_bit_depth = choices.front().image_bit_depth;
+  return true;
 }
 
 OutputConfig manualOutput(const ProjectState& project) {
@@ -129,6 +151,11 @@ ProjectState ProjectStore::load(const std::filesystem::path& input_video) const 
   if (!isVideoFormat(state.image_format) && state.image_bit_depth == ImageDepth::automatic) {
     state.image_bit_depth = isHdrFormat(state.image_format) ? ImageDepth::sixteen : ImageDepth::eight;
   }
+  state.projection_chosen = root["equirectangular"].IsDefined();
+  if (!isVideoFormat(state.image_format) && root["equirectangular"].as<bool>(false)) {
+    state.sphere = {true, root["six_views"].as<bool>(false), root["stabilize"].as<bool>(false),
+                    std::clamp(root["fov"].as<int>(100), 90, 120)};
+  }
   state.embed_metadata = root["embed_metadata"].as<bool>(false);
   state.group_keyframes_by_region =
       root["group_keyframes_by_region"].as<bool>(false);
@@ -175,6 +202,11 @@ void ProjectStore::save(
   root["image_bit_depth"] = toString(state.image_bit_depth);
   root["image_format"] = toString(state.image_format);
   root["embed_metadata"] = state.embed_metadata;
+  if (state.projection_chosen || state.sphere.enabled)
+    root["equirectangular"] = state.sphere.enabled;
+  root["six_views"] = state.sphere.six_views;
+  root["stabilize"] = state.sphere.stabilize;
+  root["fov"] = state.sphere.fov;
   root["group_keyframes_by_region"] = state.group_keyframes_by_region;
   root["playhead_seconds"] = state.playhead_seconds;
   for (const auto& region : normalizeTimeRanges(state.regions)) {
@@ -224,6 +256,7 @@ ProcessOptions processOptionsForProject(
 Config configForProject(const ProjectState& state, Config profile_config) {
   profile_config.output = {state.image_format, state.image_bit_depth,
                            state.embed_metadata && !isVideoFormat(state.image_format)};
+  profile_config.output.sphere = state.sphere;
   return profile_config;
 }
 

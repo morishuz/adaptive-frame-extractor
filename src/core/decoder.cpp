@@ -14,6 +14,8 @@ extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/display.h>
+#include <libavutil/spherical.h>
+#include <libavutil/stereo3d.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixfmt.h>
 #include <libavutil/pixdesc.h>
@@ -456,6 +458,20 @@ Rational rational(AVRational value) {
   return Rational{value.num, value.den == 0 ? 1 : value.den};
 }
 
+bool taggedEquirectangular(const AVCodecParameters& parameters) {
+  const auto* mapping = av_packet_side_data_get(
+      parameters.coded_side_data, parameters.nb_coded_side_data, AV_PKT_DATA_SPHERICAL);
+  if (!mapping || mapping->size < sizeof(AVSphericalMapping)) return false;
+  const auto* sphere = reinterpret_cast<const AVSphericalMapping*>(mapping->data);
+  if (sphere->projection != AV_SPHERICAL_EQUIRECTANGULAR) return false;
+
+  // A missing stereo descriptor is normal for monoscopic 360 MP4 files.
+  const auto* stereo = av_packet_side_data_get(
+      parameters.coded_side_data, parameters.nb_coded_side_data, AV_PKT_DATA_STEREO3D);
+  return !stereo || (stereo->size >= sizeof(AVStereo3D) &&
+      reinterpret_cast<const AVStereo3D*>(stereo->data)->type == AV_STEREO3D_2D);
+}
+
 int displayRotation(const AVCodecParameters& parameters) {
   const auto* side_data = av_packet_side_data_get(
       parameters.coded_side_data,
@@ -549,6 +565,7 @@ class VideoDecoder::Impl {
         info_.source_bit_depth = descriptor->comp[0].depth;
       }
       info_.hdr_color = detail::hdrColor(codec_->color_trc, codec_->color_primaries);
+      info_.tagged_equirectangular = taggedEquirectangular(*stream_->codecpar);
       info_.rotation_degrees = displayRotation(*stream_->codecpar);
       const bool swaps_dimensions = info_.rotation_degrees == 90
           || info_.rotation_degrees == 270;
