@@ -36,6 +36,7 @@ struct ControlSidebarView {
   std::string_view output_directory;
   std::string_view dialog_error;
   std::optional<double> source_fps;
+  const VideoInfo* ready_input{};
   bool hdr_input{};
   int source_bit_depth{};
   bool software_only{};

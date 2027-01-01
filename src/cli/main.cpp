@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/config.hpp"
@@ -18,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace fe = frame_extractor;
 namespace {
@@ -83,7 +85,7 @@ void printUsage(std::ostream& output) {
       << "  --software-only         Disable hardware video decoding for this run\n"
       << "  --bit-depth DEPTH       auto, 8 or 16 for PNG and TIFF (default auto)\n"
       << "  --format FORMAT         jpg, png, png_hdr, tiff, tiff_hdr, mp4, or mp4_hdr (HDR requires HLG/PQ)\n"
-      << "  --360                   Stitched 2:1 MP4, spherical parallax selection and still export\n"
+      << "  --360                   Stitched 2:1 panorama, spherical parallax selection and still export\n"
       << "  --six-views             Export six perspective views per 360 keyframe\n"
       << "  --fov N                 Shared field of view, 90 to 120 degrees (default 100)\n"
       << "  --stabilize             Align 360 exports visually to each region start\n"
@@ -122,9 +124,9 @@ CliOptions parseArguments(int argc, char** argv) {
   for (int index = 1; index < argc; ++index) {
     const std::string_view argument{argv[index]};
     if (argument == "--config") {
-      options.config_path = requireValue(index, argc, argv, argument);
+      options.config_path = fe::detail::pathFromUtf8(requireValue(index, argc, argv, argument));
     } else if (argument == "--output-dir") {
-      options.output_dir = requireValue(index, argc, argv, argument);
+      options.output_dir = fe::detail::pathFromUtf8(requireValue(index, argc, argv, argument));
     } else if (argument == "--software-only") {
       options.software_only = true;
     } else if (argument == "--360") {
@@ -161,7 +163,7 @@ CliOptions parseArguments(int argc, char** argv) {
     } else if (!argument.empty() && argument.front() == '-') {
       throw std::invalid_argument("unknown option: " + std::string{argument});
     } else if (options.input_video.empty()) {
-      options.input_video = argument;
+      options.input_video = fe::detail::pathFromUtf8(argument);
     } else {
       throw std::invalid_argument("only one input video may be provided");
     }
@@ -180,7 +182,11 @@ CliOptions parseArguments(int argc, char** argv) {
 }
 
 class TerminalObserver final : public fe::DiagnosticObserver {
+  bool spherical_;
+
  public:
+  explicit TerminalObserver(bool spherical) : spherical_{spherical} {}
+
   void onEvent(const fe::DiagnosticEvent& event) override {
     if (const auto* started = std::get_if<fe::RunStartedEvent>(&event)) {
       std::cerr << "Processing " << started->input_path;
@@ -192,7 +198,7 @@ class TerminalObserver final : public fe::DiagnosticObserver {
       if (frame->processed_index == 0U || frame->trigger.triggered
           || (frame->processed_index + 1U) % 30U == 0U) {
         std::cerr << "frame " << frame->scores.frame_index
-                  << "  motion=" << frame->scores.global_score
+                  << (spherical_ ? "  parallax_deg=" : "  motion=") << frame->scores.global_score
                   << "  in_bounds=" << frame->scores.in_bounds_ratio;
         if (frame->trigger.triggered) {
           std::cerr << "  trigger=" << frame->trigger.displayReason();
@@ -249,8 +255,22 @@ void printProfile(
 
 }  // namespace
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wide_argv) {
+#else
 int main(int argc, char** argv) {
+#endif
   try {
+#ifdef _WIN32
+    // Narrow CRT argv loses filenames outside the active Windows code page.
+    std::vector<std::string> arguments;
+    arguments.reserve(static_cast<std::size_t>(argc));
+    std::vector<char*> pointers;
+    for (int i = 0; i < argc; ++i) {
+      pointers.push_back(arguments.emplace_back(fe::detail::pathToUtf8(wide_argv[i])).data());
+    }
+    auto** argv = pointers.data();
+#endif
     for (int index = 1; index < argc; ++index) {
       const std::string_view argument{argv[index]};
       if (argument == "-h" || argument == "--help") {
@@ -279,9 +299,9 @@ int main(int argc, char** argv) {
     if (options.fov) sphere.fov = *options.fov;
     config.output.validate();
     fe::CancellationToken cancellation;
-    TerminalObserver observer;
+    TerminalObserver observer{sphere.enabled};
     fe::ProcessOptions process_options{
-        options.input_video.string(), options.start_frame, options.max_frames};
+        fe::detail::pathToUtf8(options.input_video), options.start_frame, options.max_frames};
     process_options.fixed_frame_interval = options.frame_interval;
     process_options.software_only = options.software_only;
     const auto result = [&] {
@@ -298,13 +318,13 @@ int main(int argc, char** argv) {
           nullptr,
           nullptr,
           [](const fe::RunPaths& paths) {
-            std::cerr << "Writing output to " << paths.run_dir.string() << '\n';
+            std::cerr << "Writing output to " << fe::detail::pathToUtf8(paths.run_dir) << '\n';
           });
     }();
     printProfile(std::cerr, result.processing.timings, result.runtime);
 
     if (result.output_paths && result.outputs_finalized) {
-      std::cout << result.output_paths->run_dir.string() << '\n';
+      std::cout << fe::detail::pathToUtf8(result.output_paths->run_dir) << '\n';
     }
     if (result.status == fe::ExtractionRunStatus::failed) {
       std::cerr << "error: " << result.error << '\n';

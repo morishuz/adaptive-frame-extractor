@@ -137,7 +137,7 @@ bool existingRegularFile(const std::filesystem::path& path) {
           "Cannot inspect manual frame output: " + error.message());
     }
     throw std::runtime_error(
-        "Manual frame output path is not a file: " + path.string());
+        "Manual frame output path is not a file: " + pathToUtf8(path));
   }
   return true;
 }
@@ -257,7 +257,7 @@ class ManualFrameExporter::Impl {
       auto metadata = output.embed_metadata
           ? MetadataTrack::load(input_video, source->info()).at(selected->ptsSeconds())
           : FrameMetadata{};
-      if (output.sphere.enabled && source->info().width != 2LL * source->info().height) {
+      if (output.sphere.enabled && !validPanoramaSize(source->info().width, source->info().height)) {
         throw std::invalid_argument("360 capture requires a 2:1 panorama");
       }
       metadata.panorama = output.sphere.enabled;

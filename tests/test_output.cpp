@@ -1,6 +1,7 @@
 #include "frame_extractor/output.hpp"
 
 #include "async_image_writer.hpp"
+#include "run_files.hpp"
 #include "frame_extractor/build_info.hpp"
 #include "frame_extractor/detail/image_writer.hpp"
 
@@ -351,6 +352,24 @@ TEST_CASE("output writer marks a finalized partial run as failed") {
   const auto summary = readText(writer.paths().summary_path);
   CHECK(hasSummaryField(summary, "Status", "Failed"));
   CHECK(hasSummaryField(summary, "Error", "decoder stopped unexpectedly"));
+  std::filesystem::remove_all(base);
+}
+
+TEST_CASE("partial reports preserve original indices across holes in writer completion") {
+  const auto base = std::filesystem::temp_directory_path() /
+      ("fe_holes_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  const auto paths = fe::createRunPaths(base);
+  const std::uint8_t published[]{0, 1};
+  fe::ProcessOptions options;
+  options.regions = {{0.04, 0.16}};
+  const auto reports = fe::detail::writeRunReports(paths, "clip.mov", options, {}, sampleResult(),
+      {}, {}, true, {}, "write failed", published);
+  CHECK(reports.error.empty());
+  CHECK(reports.saved_keyframes == 1);
+  const auto csv = readText(paths.manifest_path);
+  CHECK(csv.find("keyframe_0000_") == std::string::npos);
+  CHECK(csv.find("region_01/keyframe_0001_000004.jpg,1,4,") != std::string::npos);
+  CHECK(hasSummaryField(readText(paths.summary_path), "Keyframes saved", "1"));
   std::filesystem::remove_all(base);
 }
 

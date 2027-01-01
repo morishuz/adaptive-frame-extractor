@@ -32,8 +32,9 @@ struct ExtractionRunResult {
   std::optional<VideoInfo> video_info;
   std::optional<RunPaths> output_paths;
   std::chrono::duration<double> runtime{};
-  bool outputs_finalized{};
+  bool outputs_finalized{};  // Both reports were saved, even for a partial run.
   std::string error;
+  std::size_t saved_keyframes{};
 };
 
 using RunOutputStartedCallback = std::function<void(const RunPaths&)>;

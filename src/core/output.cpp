@@ -116,17 +116,19 @@ void RunOutputWriter::onDecodedFrameSelected(
     auto metadata = output_.embed_metadata ? metadata_.at(selected.ptsSeconds()) : FrameMetadata{};
     if (output_.embed_metadata && !metadata.gps) ++missing_gps_;
     const auto& mode = output_.sphere;
-    if (mode.enabled && image.bgr.cols != 2 * image.bgr.rows)
+    if (mode.enabled && !validPanoramaSize(image.bgr.cols, image.bgr.rows))
       throw std::invalid_argument("Expected a full 2:1 panorama");
     const auto transform = mode.stabilize ? selected.camera_from_reference : cv::Matx33d::eye();
     if (mode.six_views) {
       if (enqueued_frames_ == 0) {
+        views_ = std::make_unique<sphere::SixViewRenderer>(image.bgr.size(), mode.fov, mode.stabilize);
         detail::writeTextAtomically(paths_.run_dir / "rig_config.json",
                                     sphere::rig(image.bgr.cols, mode.fov));
       }
-      for (const auto& face : sphere::faces) {
+      for (std::size_t i = 0; i < sphere::faces.size(); ++i) {
+        const auto& face = sphere::faces[i];
         const auto target = paths_.keyframe_dir / face.name / path.lexically_relative(paths_.keyframe_dir);
-        image_writer_->enqueue(target, {sphere::render(image.bgr, transform, &face, mode.fov),
+        image_writer_->enqueue(target, {views_->view(image.bgr, i, transform),
                                         image.source_hdr}, metadata);
       }
     } else {
@@ -169,32 +171,46 @@ std::chrono::duration<double> RunOutputWriter::finalize(
   }
 
   const auto drain_started = std::chrono::steady_clock::now();
-  if (image_writer_) {
-    image_writer_->finish();
-  }
-  const auto written = image_writer_ ? image_writer_->writtenCount() : enqueued_frames_;
-  if (written != result.selected_frames.size() * (output_.sphere.six_views ? 6U : 1U)) {
-    throw std::runtime_error("written keyframe count does not match processing result");
-  }
-
-  // Draining the encoder and publishing the video and reports are one-shot operations.
   finalized_ = true;
-  if (video_writer_) {
+  views_.reset();
+  std::string output_error;
+  if (image_writer_) {
+    try {
+      image_writer_->finish();
+    } catch (const std::exception& error) {
+      // enqueue() may already have propagated the same worker failure.
+      if (failure_message != error.what()) output_error = error.what();
+    }
+    const auto expected = result.selected_frames.size() *
+        (output_.sphere.six_views ? sphere::faces.size() : 1U);
+    if (failure_message.empty() && output_error.empty() && image_writer_->writtenCount() != expected) {
+      output_error = "written keyframe count does not match processing result";
+    }
+  } else {
+    if (enqueued_frames_ != result.selected_frames.size()) {
+      throw std::runtime_error("written keyframe count does not match processing result");
+    }
     video_writer_->finish();
   }
   const auto runtime = processing_runtime + std::chrono::duration<double>(
       std::chrono::steady_clock::now() - drain_started);
-  detail::writeRunReports(
-      paths_,
-      input_video,
-      process_options,
-      video_info,
-      result,
-      runtime,
-      output_,
+  std::string status{failure_message};
+  if (!output_error.empty()) {
+    if (!status.empty()) status += "; ";
+    status += output_error;
+  }
+  const auto reports = detail::writeRunReports(
+      paths_, input_video, process_options, video_info, result, runtime, output_,
       options_.group_keyframes_by_region,
       image_writer_ ? image_writer_->encodingSettings() : detail::ImageEncodingSettings{},
-      failure_message);
+      status, image_writer_ ? image_writer_->published() : std::span<const std::uint8_t>{});
+  saved_keyframes_ = reports.saved_keyframes;
+  reports_written_ = reports.error.empty();
+  if (!reports.error.empty()) {
+    if (!output_error.empty()) output_error += "; ";
+    output_error += reports.error;
+  }
+  if (!output_error.empty()) throw std::runtime_error(output_error);
   return runtime;
 }
 

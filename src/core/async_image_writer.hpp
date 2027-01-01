@@ -5,10 +5,12 @@
 
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <filesystem>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -39,10 +41,13 @@ class AsyncImageWriter final {
   void finish();
 
   [[nodiscard]] std::size_t writtenCount() const;
+  // Only inspect after finish() joins the workers, even when it throws.
+  [[nodiscard]] std::span<const std::uint8_t> published() const { return published_; }
   [[nodiscard]] const ImageEncodingSettings& encodingSettings() const noexcept;
 
  private:
   struct PendingImage {
+    std::size_t ordinal;
     std::filesystem::path path;
     RenderedStill still;
     std::size_t memory_bytes{};
@@ -66,6 +71,8 @@ class AsyncImageWriter final {
   std::deque<PendingImage> pending_;
   std::vector<std::thread> workers_;
   std::exception_ptr failure_;
+  // One byte per enqueue in submission order. Workers can finish out of order.
+  std::vector<std::uint8_t> published_;
   std::size_t written_count_{};
   std::size_t in_flight_bytes_{};
   std::size_t in_flight_images_{};

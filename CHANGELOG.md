@@ -2,10 +2,16 @@
 
 ## 0.6.0 — Unreleased
 
-- Extract stills from stitched, monoscopic 2:1 equirectangular MP4 videos. The desktop app detects tagged panoramas automatically. For untagged footage, enable **360 panorama input** or use `--360` in the CLI.
+- Extract stills from stitched, monoscopic 2:1 equirectangular videos, including compatible MP4 and MOV inputs. The desktop app detects tagged panoramas automatically. For untagged footage, enable **360 panorama input** or use `--360` in the CLI.
 - Adaptive 360 selection discounts camera rotation and uses visual parallax to choose frames. Optional **Stabilize 360 exports** (`--stabilize`) aligns each region to its first frame without requiring gyro data.
 - Save full panoramas with GPano metadata or export six perspective views per keyframe with a COLMAP rig configuration. With `--six-views`, set the field of view from 90° to 120° using `--fov` (default 100°).
-- Panorama runs report `parallax_deg` in `keyframes.csv`. Six-view exports include one row per image.
+- Panorama runs report `parallax_deg` in the CLI and CSV schema 6. Flat video keeps schema 5. Six-view exports include one row per image.
+- Reuse projection maps for unstabilized six-view exports when they fit within 160 MiB. View sizes and rig calibration stay the same.
+- Keep 360 settings when switching to MP4 output and back. Wait for video inspection before starting and guard against late file-dialog results during extraction.
+- Preserve reports after an image write fails when storage is still writable. The CSV lists saved images and the summary identifies incomplete six-view sets.
+- Handle Unicode Windows paths in CLI arguments, reports and desktop resources.
+- For untagged SDR YUV input, assume BT.709 for HD and BT.601 for smaller frames. Record the assumption in the summary.
+- Accept numeric YAML booleans consistently in output and DIS settings.
 - Motion analysis now prefers an exact integer reduction when both dimensions are within 6% of the target. This can speed up processing and slightly change frame selection. Export resolution stays the same.
 - Improved lossless PNG encoding speed. TIFF now saves 16-bit SDR images uncompressed for faster export, which can increase file sizes. Other TIFF modes retain LZW compression.
 

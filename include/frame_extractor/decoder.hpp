@@ -27,6 +27,13 @@ struct HdrColor {
   bool operator==(const HdrColor&) const = default;
 };
 
+// OpenCV remap requires both dimensions below SHRT_MAX.
+[[nodiscard]] constexpr bool validPanoramaSize(int width, int height) noexcept {
+  return width >= 128 && width < 32767 && width == 2LL * height;
+}
+
+enum class AssumedSdrMatrix { none, bt601, bt709 };
+
 struct VideoInfo {
   int width{};
   int height{};
@@ -46,6 +53,7 @@ struct VideoInfo {
   int source_bit_depth{};
   std::string container_format{};
   bool tagged_equirectangular{};
+  AssumedSdrMatrix assumed_sdr_matrix{};
 
   [[nodiscard]] std::optional<double> framesPerSecond() const;
   [[nodiscard]] std::optional<double> estimatedDurationSeconds() const;

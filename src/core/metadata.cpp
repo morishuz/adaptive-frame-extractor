@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "metadata_readers.hpp"
 #include "frame_extractor/decoder.hpp"
 #include "frame_extractor/diagnostics.hpp"
@@ -88,12 +89,12 @@ MetadataTrack readTrack(const std::filesystem::path& video, const VideoInfo& inf
   // Only reopen QuickTime-family containers. Other formats can still use a sidecar.
   const auto* mov = av_find_input_format("mov");
   if (!mov || info.container_format != mov->name) return {};
-  const auto name = video.u8string();
+  const auto name = detail::pathToUtf8(video);
   AVFormatContext* raw = nullptr;
   AVDictionary* options = nullptr;
   av_dict_set(&options, "protocol_whitelist", "file", 0);
   const int result = avformat_open_input(
-      &raw, reinterpret_cast<const char*>(name.c_str()), mov, &options);
+      &raw, name.c_str(), mov, &options);
   av_dict_free(&options);
   if (result < 0) return {};
   const auto close = [](AVFormatContext* f) { avformat_close_input(&f); };

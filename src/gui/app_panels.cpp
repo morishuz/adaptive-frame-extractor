@@ -125,7 +125,6 @@ ControlSidebarResult drawControlSidebar(
   };
   const auto setOutput = [&](OutputConfig output) {
     project.image_format = output.image_format;
-    if (isVideoFormat(output.image_format)) project.sphere = {};
     project.image_bit_depth = output.image_bit_depth;
     result.project_changed = true;
   };
@@ -211,13 +210,16 @@ ControlSidebarResult drawControlSidebar(
   } else {
     ImGui::BeginDisabled(!view.controls_enabled);
     auto& sphere = project.sphere;
-    if (ImGui::Checkbox("360 panorama input (2:1 MP4)", &sphere.enabled)) {
+    if (ImGui::Checkbox("360 panorama input (2:1)", &sphere.enabled)) {
       project.projection_chosen = true;
       if (!sphere.enabled) sphere = {};
       result.project_changed = true;
     }
     ImGui::SetItemTooltip("Batch extraction from a stitched panorama.\nAdaptive selection discounts rotation, even when stabilization is off.");
     if (sphere.enabled) {
+      if (view.ready_input && !validPanoramaSize(view.ready_input->width, view.ready_input->height)) {
+        ImGui::TextWrapped("360 requires a stitched 2:1 video, 128 to 32766 pixels wide.");
+      }
       if (ImGui::Checkbox("Six perspective views", &sphere.six_views)) result.project_changed = true;
       if (sphere.six_views) {
         ImGui::SetNextItemWidth(-1.0F);
@@ -285,7 +287,7 @@ ControlSidebarResult drawControlSidebar(
 
   const bool can_start = view.controls_enabled
       && !view.input_video.empty() && !view.output_directory.empty()
-      && (!isHdrFormat(project.image_format) || view.hdr_input);
+      && supportsExtraction(project, view.ready_input);
   ImGui::SeparatorText("Actions");
   ImGui::BeginDisabled(!can_start);
   const char* const start_label = isTerminal(view.snapshot.phase)

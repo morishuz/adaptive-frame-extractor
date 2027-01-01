@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/atomic_output_file.hpp"
 
 #include <fstream>
@@ -53,14 +54,14 @@ void AtomicOutputFile::publish() {
     throw std::system_error(
         static_cast<int>(GetLastError()),
         std::system_category(),
-        "Cannot publish output file " + final_path_.string());
+        "Cannot publish output file " + pathToUtf8(final_path_));
   }
 #else
   std::error_code error;
   std::filesystem::rename(temporary_path_, final_path_, error);
   if (error) {
     throw std::runtime_error(
-        "Cannot publish output file " + final_path_.string() + ": "
+        "Cannot publish output file " + pathToUtf8(final_path_) + ": "
         + error.message());
   }
 #endif
@@ -73,12 +74,12 @@ void writeTextAtomically(
   AtomicOutputFile output_file{path};
   std::ofstream output{output_file.temporaryPath(), std::ios::binary};
   if (!output.good()) {
-    throw std::runtime_error("Cannot write file: " + path.string());
+    throw std::runtime_error("Cannot write file: " + pathToUtf8(path));
   }
   output.write(text.data(), static_cast<std::streamsize>(text.size()));
   output.close();
   if (!output.good()) {
-    throw std::runtime_error("Failed while writing file: " + path.string());
+    throw std::runtime_error("Failed while writing file: " + pathToUtf8(path));
   }
   output_file.publish();
 }

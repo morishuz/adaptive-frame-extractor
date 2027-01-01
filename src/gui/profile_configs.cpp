@@ -1,3 +1,4 @@
+#include "platform.hpp"
 #include "profile_configs.hpp"
 
 #include <stdexcept>
@@ -14,7 +15,7 @@ Config loadProfile(const std::filesystem::path& directory, const char* name) {
   } catch (const std::exception& error) {
     throw std::runtime_error(
         "Cannot load bundled " + std::string{name} + " profile from "
-        + path.string() + ": " + error.what());
+        + pathToUtf8(path) + ": " + error.what());
   }
 }
 

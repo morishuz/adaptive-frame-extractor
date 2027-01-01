@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/config.hpp"
 
 #include <yaml-cpp/yaml.h>
@@ -174,12 +175,12 @@ YAML::Node colorNode(const std::array<std::uint8_t, 3>& color) {
 
 Config loadConfig(const std::filesystem::path& path) {
   if (!std::filesystem::exists(path)) {
-    throw std::runtime_error("Config file not found: " + path.string());
+    throw std::runtime_error("Config file not found: " + detail::pathToUtf8(path));
   }
 
   std::ifstream input{path, std::ios::binary};
   if (!input.good()) {
-    throw std::runtime_error("Cannot read config file: " + path.string());
+    throw std::runtime_error("Cannot read config file: " + detail::pathToUtf8(path));
   }
   const YAML::Node root = YAML::Load(input);
   if (!root.IsMap()) {
@@ -314,10 +315,10 @@ Config loadConfig(const std::filesystem::path& path) {
   if (output["image_bit_depth"]) {
     config.output.image_bit_depth = parseImageDepth(output["image_bit_depth"].as<std::string>());
   }
-  config.output.embed_metadata = scalarOr<bool>(output, "embed_metadata", false);
-  config.output.sphere = {scalarOr<bool>(output, "equirectangular", false),
-                          scalarOr<bool>(output, "six_views", false),
-                          scalarOr<bool>(output, "stabilize", false),
+  config.output.embed_metadata = booleanOr(output, "embed_metadata", false);
+  config.output.sphere = {booleanOr(output, "equirectangular", false),
+                          booleanOr(output, "six_views", false),
+                          booleanOr(output, "stabilize", false),
                           scalarOr<int>(output, "fov", 100)};
   config.output.validate();
   return config;

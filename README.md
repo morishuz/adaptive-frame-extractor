@@ -59,12 +59,14 @@ or a matching DJI `.SRT` file. This is off by default to keep locations private.
 
 ## 360° batch extraction
 
-Export a **stitched, monoscopic 2:1 equirectangular MP4** from the camera app.
+Export a **stitched, monoscopic 2:1 equirectangular video** from the camera app.
+The RC1 download requires MP4. The current source also accepts MOV and other
+containers when the bundled decoder supports the video codec.
 Keep the full sphere. A reframed flat video, stereo pair or unstitched lens
 recording won't work. The aspect ratio alone can't verify the projection.
 
-Choose JPEG, PNG or TIFF. The desktop app checks **360 panorama input (2:1 MP4)**
-automatically for supported MP4s with equirectangular metadata. Your saved choice
+Choose JPEG, PNG or TIFF. The desktop app checks **360 panorama input**
+automatically for supported videos with equirectangular metadata. Your saved choice
 takes priority. If the export stripped the tag, check the box manually.
 The CLI still requires `--360`.
 Adaptive selection fits rotation to DIS tracks on the sphere. Medium triggers

@@ -145,6 +145,9 @@ add_executable(frame_extractor_cli
 )
 set_target_properties(frame_extractor_cli PROPERTIES OUTPUT_NAME frame-extractor)
 target_link_libraries(frame_extractor_cli PRIVATE frame_extractor::core)
+if(MINGW)
+  target_link_options(frame_extractor_cli PRIVATE -municode)
+endif()
 add_dependencies(frame_extractor_cli frame_extractor_build_info)
 frame_extractor_set_warnings(frame_extractor_cli)
 

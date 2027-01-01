@@ -183,6 +183,36 @@ TEST_CASE("spherical fit recovers combined yaw pitch and roll") {
   CHECK(residual < 0.001);
 }
 
+TEST_CASE("six-view maps match strip rendering at both depths and respect the memory budget") {
+  const cv::Size size{516, 258};
+  const auto pose = fe::sphere::faces[1].axes;
+  const auto identity = cv::Matx33d::eye();
+  CHECK(fe::sphere::SixViewRenderer({8192, 4096}, 100, false).caching());
+  CHECK_FALSE(fe::sphere::SixViewRenderer({16384, 8192}, 100, false).caching());
+  for (const int fov : {90, 100, 120}) {
+    fe::sphere::SixViewRenderer cached{size, fov, false};
+    fe::sphere::SixViewRenderer small{size, fov, false, 1};
+    fe::sphere::SixViewRenderer stabilized{size, fov, true};
+    CHECK_FALSE(small.caching());
+    CHECK_FALSE(stabilized.caching());
+    for (const int type : {CV_8UC3, CV_16UC3}) {
+      cv::Mat pixels(size, type);
+      cv::randu(pixels, 0, type == CV_8UC3 ? 256 : 65536);
+      for (std::size_t i = 0; i < fe::sphere::faces.size(); ++i) {
+        CAPTURE(i, fov, type);
+        const auto* face = &fe::sphere::faces[i];
+        const auto normal = fe::sphere::render(pixels, identity, face, fov);
+        CHECK(cv::norm(cached.view(pixels, i, identity), normal, cv::NORM_INF) == 0);
+        CHECK(cv::norm(cached.view(pixels, i, pose), normal, cv::NORM_INF) == 0);
+        CHECK(cv::norm(small.view(pixels, i, pose), normal, cv::NORM_INF) == 0);
+        const auto rotated = fe::sphere::render(pixels, pose, face, fov);
+        CHECK(cv::norm(stabilized.view(pixels, i, pose), rotated, cv::NORM_INF) == 0);
+      }
+      CHECK(cached.caching());
+    }
+  }
+}
+
 TEST_CASE("perspective views face the six cardinal directions and agree with rig rotations") {
   cv::Mat rays(258, 516, CV_32FC3);
   for (int y = 0; y < rays.rows; ++y)

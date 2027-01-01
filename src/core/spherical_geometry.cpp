@@ -2,6 +2,8 @@
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <cmath>
+#include <new>
+#include <stdexcept>
 
 namespace frame_extractor::sphere {
 
@@ -30,8 +32,10 @@ cv::Point2d project(const cv::Vec3d& ray, cv::Size size) {
           (std::atan2(ray[1], std::hypot(ray[0], ray[2])) / CV_PI + .5) * size.height - .5};
 }
 
-cv::Mat render(const cv::Mat& source, const cv::Matx33d& camera_from_reference,
-               const Face* face, int fov) {
+namespace {
+
+cv::Mat renderStrips(const cv::Mat& source, const cv::Matx33d& camera_from_reference,
+                     const Face* face, int fov, cv::Mat* coordinates, cv::Mat* fractions) {
   const int edge = source.cols / 4;
   const auto size = face ? cv::Size(edge, edge) : source.size();
   const auto transform = face ? camera_from_reference * face->axes : camera_from_reference;
@@ -76,11 +80,59 @@ cv::Mat render(const cv::Mat& source, const cv::Matx33d& camera_from_reference,
           pixels[x] = {static_cast<float>(u), static_cast<float>(std::clamp(v, 0., source.rows - 1.))};
         }
       }
+      if (coordinates) {
+        cv::convertMaps(map, cv::noArray(), coordinates->rowRange(start, start + map.rows),
+                        fractions->rowRange(start, start + map.rows), CV_16SC2);
+      }
       cv::remap(source, output.rowRange(start, start + map.rows), map, cv::noArray(),
                 cv::INTER_LINEAR, cv::BORDER_WRAP);
     }
   });
   return output;
+}
+
+}  // namespace
+
+cv::Mat render(const cv::Mat& source, const cv::Matx33d& camera_from_reference,
+               const Face* face, int fov) {
+  return renderStrips(source, camera_from_reference, face, fov, nullptr, nullptr);
+}
+
+SixViewRenderer::SixViewRenderer(cv::Size source, int fov, bool stabilize, std::size_t budget_bytes)
+    : size_{source}, fov_{fov}, stabilize_{stabilize} {
+  const auto edge = static_cast<std::size_t>(size_.width / 4);
+  constexpr auto bytes_per_pixel = sizeof(cv::Vec2s) + sizeof(std::uint16_t);
+  cache_ = !stabilize && edge * edge * faces.size() * bytes_per_pixel <= budget_bytes;
+}
+
+cv::Mat SixViewRenderer::view(const cv::Mat& source, std::size_t index, const cv::Matx33d& pose) {
+  if (source.size() != size_) throw std::invalid_argument("Panorama dimensions changed during export");
+  const auto& face = faces.at(index);
+  if (stabilize_) return render(source, pose, &face, fov_);
+  if (cache_) {
+    auto& xy = coordinates_[index];
+    auto& weights = fractions_[index];
+    if (!xy.empty()) {
+      cv::Mat output;
+      cv::remap(source, output, xy, weights, cv::INTER_LINEAR, cv::BORDER_WRAP);
+      return output;
+    }
+    // Populate in strips on first use, without allocating a full float map.
+    const int edge = size_.width / 4;
+    try {
+      xy.create(edge, edge, CV_16SC2);
+      weights.create(edge, edge, CV_16UC1);
+      return renderStrips(source, cv::Matx33d::eye(), &face, fov_, &xy, &weights);
+    } catch (const cv::Exception& e) {
+      if (e.code != cv::Error::StsNoMem) throw;
+    } catch (const std::bad_alloc&) {
+      // The cache is optional. Release it before falling back to strip rendering.
+    }
+    coordinates_ = {};
+    fractions_ = {};
+    cache_ = false;
+  }
+  return render(source, cv::Matx33d::eye(), &face, fov_);
 }
 
 }  // namespace frame_extractor::sphere

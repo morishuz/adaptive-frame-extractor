@@ -4,8 +4,6 @@
 #include "extraction_source.hpp"
 
 #include <chrono>
-#include <algorithm>
-#include <cctype>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -77,12 +75,7 @@ ExtractionRunResult detail::runExtractionWithSource(
   std::unique_ptr<RunOutputWriter> writer;
 
   try {
-    if (request.config.output.sphere.enabled) {
-      request.config.output.validate();
-      auto ext = request.input_video.extension().string();
-      std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      if (ext != ".mp4") throw std::invalid_argument("360 input requires a stitched 2:1 MP4");
-    }
+    request.config.output.validate();
     auto decoder = source_factory(request);
     if (!decoder) {
       throw std::runtime_error("Extraction source factory returned no source");
@@ -90,9 +83,8 @@ ExtractionRunResult detail::runExtractionWithSource(
     outcome.video_info = decoder->info();
 
     if (request.config.output.sphere.enabled &&
-        (decoder->info().width != 2 * decoder->info().height ||
-         decoder->info().width < 128 || decoder->info().width >= 32767)) {
-      throw std::invalid_argument("360 input requires a 2:1 equirectangular MP4 (128 to 32766 pixels wide)");
+        !validPanoramaSize(decoder->info().width, decoder->info().height)) {
+      throw std::invalid_argument("360 input requires a 2:1 equirectangular video (128 to 32766 pixels wide)");
     }
     if (isHdrFormat(request.config.output.image_format) && !outcome.video_info->hdr_color) {
       throw std::invalid_argument("HDR export requires an HLG or PQ video");
@@ -140,40 +132,20 @@ ExtractionRunResult detail::runExtractionWithSource(
       throw;
     }
     outcome.video_info = decoder->info();
-    outcome.runtime = std::chrono::duration<double>(Clock::now() - started);
-
-    if (writer) {
-      if (outcome.processing.processed_frames > 0U) {
-        outcome.runtime = writer->finalize(
-            request.input_video,
-            request.process_options,
-            *outcome.video_info,
-            outcome.processing,
-            outcome.runtime);
-        outcome.outputs_finalized = true;
-        if (const auto missing = writer->missingGpsCount(); observer && missing) {
-          observer->onEvent(WarningEvent{std::to_string(missing)
-              + (missing == 1 ? " image saved" : " images saved") + " without a GPS fix"});
-        }
-      } else {
-        writer->discardEmpty();
-        outcome.output_paths.reset();
-      }
-    }
     outcome.status = outcome.processing.cancelled
         ? ExtractionRunStatus::cancelled
         : ExtractionRunStatus::completed;
-    return outcome;
   } catch (...) {
+    outcome.status = ExtractionRunStatus::failed;
     outcome.error = currentExceptionMessage();
   }
 
-  outcome.status = ExtractionRunStatus::failed;
   outcome.runtime = std::chrono::duration<double>(Clock::now() - started);
   if (!writer) {
     return outcome;
   }
 
+  // Finalize exactly once, including after a partial decode or enqueue failure.
   try {
     if (!outcome.processing.selected_frames.empty() && outcome.video_info) {
       outcome.runtime = writer->finalize(
@@ -183,16 +155,21 @@ ExtractionRunResult detail::runExtractionWithSource(
           outcome.processing,
           outcome.runtime,
           outcome.error);
-      outcome.outputs_finalized = true;
+      if (const auto missing = writer->missingGpsCount(); observer && missing && outcome.error.empty()) {
+        observer->onEvent(WarningEvent{std::to_string(missing)
+            + (missing == 1 ? " image saved" : " images saved") + " without a GPS fix"});
+      }
     } else {
       writer->discardEmpty();
       outcome.output_paths.reset();
     }
   } catch (...) {
-    appendError(
-        outcome.error,
-        "Could not finalize partial output: " + currentExceptionMessage());
+    outcome.status = ExtractionRunStatus::failed;
+    outcome.runtime = std::chrono::duration<double>(Clock::now() - started);
+    appendError(outcome.error, currentExceptionMessage());
   }
+  outcome.outputs_finalized = writer->reportsWritten();
+  outcome.saved_keyframes = writer->savedKeyframes();
   return outcome;
 }
 

@@ -9,22 +9,6 @@
 
 namespace frame_extractor::gui {
 
-std::filesystem::path pathFromUtf8(std::string_view path) {
-  if (path.empty()) {
-    return {};
-  }
-  const auto* begin = reinterpret_cast<const char8_t*>(path.data());
-  return std::filesystem::path{std::u8string{begin, begin + path.size()}};
-}
-
-std::string pathToUtf8(const std::filesystem::path& path) {
-  const auto encoded = path.u8string();
-  if (encoded.empty()) {
-    return {};
-  }
-  return {reinterpret_cast<const char*>(encoded.data()), encoded.size()};
-}
-
 std::filesystem::path applicationDataDirectory() {
   char* raw_path = SDL_GetPrefPath("DrMo", "FrameExtractor");
   if (raw_path == nullptr) {

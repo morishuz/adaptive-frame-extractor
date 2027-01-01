@@ -47,9 +47,9 @@ std::string runResultHeading(const RunSnapshot& snapshot) {
   }
 
   const std::filesystem::path run_directory = pathFromUtf8(snapshot.run_directory);
-  auto run_name = run_directory.filename().string();
+  auto run_name = pathToUtf8(run_directory.filename());
   if (run_name.empty()) {
-    run_name = run_directory.parent_path().filename().string();
+    run_name = pathToUtf8(run_directory.parent_path().filename());
   }
   if (run_name.empty()) {
     return snapshot.status;

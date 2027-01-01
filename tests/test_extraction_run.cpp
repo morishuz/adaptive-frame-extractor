@@ -15,6 +15,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 }
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -80,6 +81,70 @@ TEST_CASE("extraction run publishes reports for a partial failure") {
   CHECK(summary.find("Failed\n") != std::string::npos);
   CHECK(summary.find("Selected region 2 contains no video frames") != std::string::npos);
 
+  std::filesystem::remove_all(output);
+}
+
+TEST_CASE("failed still publication reports only saved files and preserves complete rigs") {
+  bool views = false;
+  SECTION("single images") {}
+  SECTION("one missing face") { views = true; }
+  const MaterializedFixture fixture{"panorama.mov"};
+  const auto output = uniqueOutputDirectory("write_failure");
+  fe::Config config;
+  config.output.sphere = {views, views, false, 100};
+  fe::ProcessOptions options;
+  options.fixed_frame_interval = 1;
+  options.max_frames = 2;
+  const auto run = fe::runExtraction(
+      {fixture.path(), output, config, options, {}}, nullptr, nullptr, nullptr, nullptr,
+      [views](const fe::RunPaths& paths) {
+        const auto dir = views ? paths.keyframe_dir / "down" : paths.keyframe_dir;
+        std::filesystem::create_directories(dir / "keyframe_0001_000001.jpg");
+      });
+  INFO(run.error);
+  REQUIRE(run.status == fe::ExtractionRunStatus::failed);
+  REQUIRE(run.outputs_finalized);
+  REQUIRE(run.output_paths);
+  CHECK(run.saved_keyframes == 1);
+  REQUIRE(run.error.find("Cannot publish") != std::string::npos);
+  CHECK(run.error.find("Cannot publish") == run.error.rfind("Cannot publish"));
+  const auto csv = readText(run.output_paths->manifest_path);
+  CHECK(std::count(csv.begin(), csv.end(), '\n') == (views ? 12 : 2));
+  CHECK(csv.find(views ? "down/keyframe_0001_" : "keyframes/keyframe_0001_") == std::string::npos);
+  const auto summary = readText(run.output_paths->summary_path);
+  CHECK(summary.find("Failed\n") != std::string::npos);
+  CHECK(summary.find(run.error) != std::string::npos);
+  if (views) {
+    CHECK(csv.find("front/keyframe_0001_") != std::string::npos);
+    CHECK(summary.find("Incomplete keyframe 1:") != std::string::npos);
+    CHECK(summary.find("5 of 6 views saved") != std::string::npos);
+  }
+  std::filesystem::remove_all(output);
+}
+
+TEST_CASE("a report publication error does not retry finalization or suppress the other report") {
+  const MaterializedFixture fixture{"cfr_h264.mp4"};
+  const auto output = uniqueOutputDirectory("report_failure");
+  fe::ProcessOptions options;
+  options.max_frames = 1;
+  bool block_csv = true;
+  SECTION("manifest") {}
+  SECTION("summary") { block_csv = false; }
+  const auto run = fe::runExtraction(
+      {fixture.path(), output, {}, options, {}}, nullptr, nullptr, nullptr, nullptr,
+      [block_csv](const fe::RunPaths& paths) {
+        std::filesystem::create_directory(block_csv ? paths.manifest_path : paths.summary_path);
+      });
+  CHECK(run.status == fe::ExtractionRunStatus::failed);
+  CHECK_FALSE(run.outputs_finalized);
+  CHECK(run.saved_keyframes == 1);
+  REQUIRE(run.output_paths);
+  CHECK(run.error.find("already been finalized") == std::string::npos);
+  if (block_csv) {
+    CHECK(readText(run.output_paths->summary_path).find("Failed\n") != std::string::npos);
+  } else {
+    CHECK(readText(run.output_paths->manifest_path).find("keyframe_0000_") != std::string::npos);
+  }
   std::filesystem::remove_all(output);
 }
 

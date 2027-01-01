@@ -33,7 +33,9 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -179,7 +181,11 @@ int runApplication(int argc, char** argv) {
   SDL_SetRenderVSync(renderer, 1);
 #if !defined(__APPLE__)
   const auto icon_path = resource_directory / "icons/FrameExtractor.png";
-  const cv::Mat icon = cv::imread(icon_path.string(), cv::IMREAD_UNCHANGED);
+  // Read through the native filesystem path, including Unicode Windows installs.
+  std::ifstream icon_file{icon_path, std::ios::binary};
+  const std::vector<unsigned char> icon_bytes{
+      std::istreambuf_iterator<char>{icon_file}, std::istreambuf_iterator<char>{}};
+  const cv::Mat icon = icon_bytes.empty() ? cv::Mat{} : cv::imdecode(icon_bytes, cv::IMREAD_UNCHANGED);
   const auto icon_format = icon.channels() == 4
       ? SDL_PIXELFORMAT_BGRA32 : SDL_PIXELFORMAT_BGR24;
   SDL_Surface* icon_surface = icon.empty() ? nullptr : SDL_CreateSurfaceFrom(
@@ -187,7 +193,7 @@ int runApplication(int argc, char** argv) {
   const bool icon_loaded = icon_surface != nullptr && SDL_SetWindowIcon(window, icon_surface);
   SDL_DestroySurface(icon_surface);
   if (!icon_loaded && smoke_test) {
-    std::cerr << "Application icon could not be loaded: " << icon_path << '\n';
+    std::cerr << "Application icon could not be loaded: " << gui::pathToUtf8(icon_path) << '\n';
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
@@ -209,7 +215,7 @@ int runApplication(int argc, char** argv) {
   style.FontScaleDpi = display_scale;
   const auto font_path = resource_directory / "fonts/InterVariable.ttf";
   const bool font_loaded = std::filesystem::is_regular_file(font_path)
-      && io.Fonts->AddFontFromFileTTF(font_path.string().c_str()) != nullptr;
+      && io.Fonts->AddFontFromFileTTF(gui::pathToUtf8(font_path).c_str()) != nullptr;
   if (!font_loaded) {
     io.Fonts->AddFontDefaultVector();
   }
@@ -218,9 +224,9 @@ int runApplication(int argc, char** argv) {
 
   if (smoke_test) {
     if (!font_loaded) {
-      std::cerr << "Bundled Inter font could not be loaded: " << font_path << '\n';
+      std::cerr << "Bundled Inter font could not be loaded: " << gui::pathToUtf8(font_path) << '\n';
     }
-    const int result = font_loaded ? gui::runSmokeTest(renderer, argv[2]) : 1;
+    const int result = font_loaded ? gui::runSmokeTest(renderer, gui::pathFromUtf8(argv[2])) : 1;
     shutdownGui(window, renderer);
     return result;
   }
@@ -320,6 +326,10 @@ int runApplication(int argc, char** argv) {
       dialog_error = error.what();
     }
   };
+  const auto canChangeFiles = [&] {
+    return !gui::isActive(snapshot.phase)
+        && manual_export_snapshot.phase != gui::ManualFrameExportPhase::saving;
+  };
   const auto openInputVideo = [&](std::string selected) {
     dialog_error.clear();
     input_video = std::move(selected);
@@ -406,9 +416,7 @@ int runApplication(int argc, char** argv) {
       ) {
         close_requested = true;
       }
-      if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr
-          && !gui::isActive(snapshot.phase)
-          && manual_export_snapshot.phase != gui::ManualFrameExportPhase::saving) {
+      if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr && canChangeFiles()) {
         saveProject();
         openInputVideo(event.drop.data);
       }
@@ -429,16 +437,12 @@ int runApplication(int argc, char** argv) {
       }
     }
 
-    if (const auto selected = video_dialog.takeSelection()) {
+    // Native dialogs may return after a batch or manual export has started.
+    if (const auto selected = video_dialog.takeSelection(); selected && canChangeFiles()) {
       saveProject();
       openInputVideo(*selected);
-      if (output_directory.empty()) {
-        output_directory = gui::pathToUtf8(
-            gui::pathFromUtf8(input_video).parent_path()
-            / "frame-extractor-output");
-      }
     }
-    if (const auto selected = output_dialog.takeSelection()) {
+    if (const auto selected = output_dialog.takeSelection(); selected && canChangeFiles()) {
       output_directory = *selected;
       preferences.output_directory = gui::pathFromUtf8(output_directory);
       savePreferences();
@@ -459,7 +463,7 @@ int runApplication(int argc, char** argv) {
     if (scrubber_snapshot.video_info) {
       scrubber_video_info = scrubber_snapshot.video_info;
       if (!scrubber_snapshot.loading) {
-        const bool panorama_changed = gui::presetPanorama(project, input_video, *scrubber_video_info);
+        const bool panorama_changed = gui::presetPanorama(project, *scrubber_video_info);
         const bool colour_changed = gui::reconcileColourMode(
             project, scrubber_video_info->source_bit_depth, scrubber_video_info->hdr_color.has_value());
         if (panorama_changed || colour_changed) {
@@ -566,6 +570,8 @@ int runApplication(int argc, char** argv) {
     const auto source_fps = scrubber_video_info
         ? scrubber_video_info->framesPerSecond()
         : std::nullopt;
+    const auto* ready_input = scrubber_video_info && !scrubber_snapshot.loading
+        && scrubber_snapshot.error.empty() ? &*scrubber_video_info : nullptr;
     const auto sidebar_result = gui::drawControlSidebar(
         gui::ControlSidebarView{
             .controls_enabled = controls_enabled && !manual_export_saving,
@@ -573,6 +579,7 @@ int runApplication(int argc, char** argv) {
             .output_directory = output_directory,
             .dialog_error = dialog_error,
             .source_fps = source_fps,
+            .ready_input = ready_input,
             .hdr_input = scrubber_video_info && scrubber_video_info->hdr_color.has_value(),
             .source_bit_depth = scrubber_video_info ? scrubber_video_info->source_bit_depth : 0,
             .software_only = preferences.software_only,
@@ -709,6 +716,8 @@ int runApplication(int argc, char** argv) {
     const auto still = gui::manualOutput(project);
     const bool can_export_frame = !manual_export_saving
         && !scrubber_snapshot.loading && preview.frame_index >= 0
+        && (!still.sphere.enabled || (scrubber_video_info &&
+            fe::validPanoramaSize(scrubber_video_info->width, scrubber_video_info->height)))
         && !input_video.empty() && !output_directory.empty();
     ImGui::BeginDisabled(!can_export_frame);
     if (ImGui::Button("Extract")) {
@@ -823,7 +832,7 @@ int runApplication(int argc, char** argv) {
         manual_export_snapshot.phase == gui::ManualFrameExportPhase::complete
         && Clock::now() < manual_export_notice_until) {
       ImGui::SameLine();
-      const auto filename = manual_export_snapshot.output_path.filename().string();
+      const auto filename = gui::pathToUtf8(manual_export_snapshot.output_path.filename());
       ImGui::TextColored(
           ImVec4{0.30F, 0.82F, 0.52F, 1.0F},
           manual_export_snapshot.missing_gps ? "No GPS fix: %s"

@@ -218,7 +218,7 @@ class ExtractionController::Impl {
             state_.snapshot.outcome = RunOutcome{
                 result.runtime.count(),
                 result.processing.processed_frames,
-                result.processing.selected_frames.size(),
+                result.saved_keyframes,
                 result.outputs_finalized};
           } catch (...) {
             std::lock_guard lock{state_.mutex};
@@ -319,7 +319,7 @@ bool ExtractionController::start(
     ProcessOptions options,
     RunOutputOptions output_options) {
   if (options.input_label.empty()) {
-    options.input_label = input_video.string();
+    options.input_label = pathToUtf8(input_video);
   }
   return impl_->start(
       std::move(input_video),

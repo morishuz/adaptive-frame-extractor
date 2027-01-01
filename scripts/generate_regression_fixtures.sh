@@ -9,6 +9,10 @@ trap 'rm -rf "${fixture_tmp}"' EXIT
 mkdir -p "${output_dir}"
 
 ffmpeg -hide_banner -loglevel error -y \
+  -f lavfi -i "nullsrc=size=256x128:rate=3:duration=1,geq=lum='100+20*N':cb=128:cr=128" \
+  -c:v libx264 -crf 18 -bf 0 -pix_fmt yuv420p -an "${fixture_tmp}/panorama.mov"
+
+ffmpeg -hide_banner -loglevel error -y \
   -f lavfi -i "testsrc2=size=96x64:rate=12:duration=1" \
   -c:v libx264 -preset veryslow -crf 18 -pix_fmt yuv420p \
   -g 12 -bf 2 -movflags +faststart -an \

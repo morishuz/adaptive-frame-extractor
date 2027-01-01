@@ -28,7 +28,9 @@ struct ProjectState {
 };
 
 // Respect saved choices and edits made while the preview is loading.
-bool presetPanorama(ProjectState& project, std::string_view input, const VideoInfo& info);
+bool presetPanorama(ProjectState& project, const VideoInfo& info);
+// A null input means initial inspection has not finished.
+[[nodiscard]] bool supportsExtraction(const ProjectState& project, const VideoInfo* input);
 
 // The desktop UI offers finished outputs. Only the CLI uses automatic depth.
 [[nodiscard]] OutputConfig defaultOutput(ImageFormat format);

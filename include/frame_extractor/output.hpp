@@ -12,12 +12,17 @@
 
 namespace frame_extractor {
 
+namespace sphere {
+class SixViewRenderer;
+}
+
 namespace detail {
 class AsyncImageWriter;
 class VideoWriter;
 }
 
 inline constexpr int keyframesCsvSchemaVersion = 5;
+inline constexpr int panoramaCsvSchemaVersion = 6;
 
 struct RunPaths {
   std::filesystem::path run_dir;
@@ -59,6 +64,8 @@ class RunOutputWriter final : public SelectedFrameSink {
 
   void discardEmpty();
 
+  [[nodiscard]] bool reportsWritten() const noexcept { return reports_written_; }
+  [[nodiscard]] std::size_t savedKeyframes() const noexcept { return saved_keyframes_; }
   [[nodiscard]] std::size_t missingGpsCount() const { return missing_gps_; }
   [[nodiscard]] const RunPaths& paths() const noexcept { return paths_; }
 
@@ -69,9 +76,12 @@ class RunOutputWriter final : public SelectedFrameSink {
   RunPaths paths_;
   std::unique_ptr<detail::AsyncImageWriter> image_writer_;
   std::unique_ptr<detail::VideoWriter> video_writer_;
+  std::unique_ptr<sphere::SixViewRenderer> views_;
   std::size_t enqueued_frames_{};
   std::size_t missing_gps_{};
   bool finalized_{};
+  bool reports_written_{};
+  std::size_t saved_keyframes_{};
 };
 
 }  // namespace frame_extractor

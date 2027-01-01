@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "run_files.hpp"
 #include "spherical.hpp"
@@ -17,12 +18,14 @@ extern "C" {
 #include <charconv>
 #include <cmath>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace frame_extractor::detail {
 namespace {
@@ -251,18 +254,35 @@ std::string regionDirectoryName(std::size_t region_index) {
   return name.str();
 }
 
-std::string buildManifest(
+struct Manifest {
+  std::string csv;
+  std::size_t saved{};
+  std::size_t rows{};
+  std::map<std::size_t, std::size_t> saved_by_region;
+  std::map<std::size_t, std::size_t> partial_views;
+};
+
+Manifest buildManifest(
     const ProcessingResult& result,
     OutputConfig output,
-    bool group_keyframes_by_region) {
+    bool group_keyframes_by_region,
+    std::span<const std::uint8_t> published) {
+  Manifest files;
+  std::size_t ordinal = 0;
   std::ostringstream manifest;
   manifest << "filename,keyframe_index,source_frame_index,region_index,pts,pos_seconds_raw,"
               "timing_status,selection_reason,"
            << (output.sphere.enabled ? "parallax_deg" : "motion_score_px") << ",in_bounds_ratio\n";
   for (const auto& selected : result.selected_frames) {
+    const auto before = files.rows;
     const auto relative = keyframeRelativePath(
         selected, output.image_format, group_keyframes_by_region);
     const auto writeRow = [&](const std::filesystem::path& path) {
+      // Selection is recorded before enqueue, which can fail midway through a rig.
+      const auto index = ordinal++;
+      if (!isVideoFormat(output.image_format) &&
+          (index >= published.size() || !published[index])) return;
+      ++files.rows;
       manifest << csvEscape(path.generic_string()) << ',' << selected.keyframe_index << ','
                << selected.decoded_frame_index << ',' << selected.region_index << ','
                << optionalInteger(selected.pts) << ',';
@@ -279,11 +299,20 @@ std::string buildManifest(
     } else {
       writeRow(relative);
     }
+    const auto count = files.rows - before;
+    if (count == (output.sphere.six_views ? sphere::faces.size() : 1U)) {
+      ++files.saved;
+      ++files.saved_by_region[selected.region_index];
+    } else if (count) {
+      files.partial_views.emplace(selected.keyframe_index, count);
+    }
   }
-  return manifest.str();
+  files.csv = std::move(manifest).str();
+  return files;
 }
 
 std::string buildSummary(
+    const Manifest& files,
     const std::filesystem::path& input_video,
     const ProcessOptions& process_options,
     const VideoInfo& video_info,
@@ -327,11 +356,21 @@ std::string buildSummary(
     summary.field("Error", failure_message);
   }
   summary.field("Frames processed", formatInteger(result.processed_frames));
-  summary.field("Keyframes saved", formatInteger(result.selected_frames.size()));
+  summary.field("Keyframes saved", formatInteger(files.saved));
+  if (files.saved != result.selected_frames.size()) {
+    summary.field("Keyframes selected", formatInteger(result.selected_frames.size()));
+  }
+  if (output.sphere.six_views) {
+    summary.field("Images saved", formatInteger(files.rows));
+    for (const auto& [index, count] : files.partial_views) {
+      summary.field("Incomplete keyframe " + std::to_string(index),
+                    std::to_string(count) + " of 6 views saved");
+    }
+  }
   summary.field("Trigger events", formatInteger(result.trigger_count));
   summary.field(
       "Average spacing",
-      formatAverageSpacing(result.processed_frames, result.selected_frames.size()));
+      formatAverageSpacing(result.processed_frames, files.saved));
   summary.field(
       "Selection rate",
       formatPercentage(result.selected_frames.size(), result.processed_frames));
@@ -343,7 +382,11 @@ std::string buildSummary(
   }
 
   summary.section("Input");
-  summary.field("Video", input_video.string());
+  summary.field("Video", pathToUtf8(input_video));
+  if (video_info.assumed_sdr_matrix != AssumedSdrMatrix::none) {
+    summary.field("Untagged SDR matrix",
+        video_info.assumed_sdr_matrix == AssumedSdrMatrix::bt709 ? "Assumed BT.709" : "Assumed BT.601");
+  }
   summary.field(
       "Scope",
       normalized_regions.empty() ? "Entire video" : "Selected regions");
@@ -415,7 +458,8 @@ std::string buildSummary(
           : group_keyframes_by_region ? "One directory per region" : "Single directory");
   summary.field(
       "Manifest",
-      "keyframes.csv (schema " + std::to_string(keyframesCsvSchemaVersion) + ')');
+      "keyframes.csv (schema " + std::to_string(output.sphere.enabled
+          ? panoramaCsvSchemaVersion : keyframesCsvSchemaVersion) + ')');
 
   if (!normalized_regions.empty()) {
     summary.section("Regions");
@@ -443,10 +487,12 @@ std::string buildSummary(
           2U);
       summary.field(
           "Frames processed", formatInteger(region.processed_frames), 2U);
-      summary.field("Keyframes saved", formatInteger(region.keyframes), 2U);
+      const auto it = files.saved_by_region.find(region.region_index);
+      const auto saved = it == files.saved_by_region.end() ? 0U : it->second;
+      summary.field("Keyframes saved", formatInteger(saved), 2U);
       summary.field(
           "Average spacing",
-          formatAverageSpacing(region.processed_frames, region.keyframes),
+          formatAverageSpacing(region.processed_frames, saved),
           2U);
     }
   }
@@ -568,7 +614,7 @@ void writeConfigSnapshot(const RunPaths& paths, const Config& config) {
   writeTextAtomically(paths.config_path, dumpConfigYaml(config));
 }
 
-void writeRunReports(
+ReportResult writeRunReports(
     const RunPaths& paths,
     const std::filesystem::path& input_video,
     const ProcessOptions& process_options,
@@ -578,10 +624,23 @@ void writeRunReports(
     OutputConfig output,
     bool group_keyframes_by_region,
     const ImageEncodingSettings& encoding_settings,
-    std::string_view failure_message) {
+    std::string_view failure_message,
+    std::span<const std::uint8_t> published) {
   const auto manifest = buildManifest(
-      result, output, group_keyframes_by_region);
+      result, output, group_keyframes_by_region, published);
+  std::string error;
+  try {
+    writeTextAtomically(paths.manifest_path, manifest.csv);
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  std::string status{failure_message};
+  if (!error.empty()) {
+    if (!status.empty()) status += "; ";
+    status += error;
+  }
   const auto summary = buildSummary(
+      manifest,
       input_video,
       process_options,
       video_info,
@@ -590,9 +649,14 @@ void writeRunReports(
       output,
       group_keyframes_by_region,
       encoding_settings,
-      failure_message);
-  writeTextAtomically(paths.manifest_path, manifest);
-  writeTextAtomically(paths.summary_path, summary);
+      status);
+  try {
+    writeTextAtomically(paths.summary_path, summary);
+  } catch (const std::exception& e) {
+    if (!error.empty()) error += "; ";
+    error += e.what();
+  }
+  return {manifest.saved, std::move(error)};
 }
 
 }  // namespace frame_extractor::detail

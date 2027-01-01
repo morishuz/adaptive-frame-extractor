@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "video_writer.hpp"
 
@@ -148,8 +149,8 @@ void VideoWriter::open(const AVFrame& source, int rotation) {
   if (encoder_->codec_id == AV_CODEC_ID_HEVC) {
     stream_->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
   }
-  const auto path = output_.temporaryPath().u8string();
-  checkAv(avio_open(&muxer_->pb, reinterpret_cast<const char*>(path.c_str()), AVIO_FLAG_WRITE),
+  const auto path = pathToUtf8(output_.temporaryPath());
+  checkAv(avio_open(&muxer_->pb, path.c_str(), AVIO_FLAG_WRITE),
           "Cannot open MP4 output");
   checkAv(avformat_write_header(muxer_, nullptr), "Cannot write MP4 header");
 }

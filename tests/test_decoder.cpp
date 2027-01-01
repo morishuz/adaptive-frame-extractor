@@ -62,6 +62,34 @@ TEST_CASE("P010 analysis matches planar ten-bit samples at native precision") {
   }
 }
 
+TEST_CASE("untagged SDR uses source size for the matrix and honours explicit tags") {
+  for (const auto size : {cv::Size{720, 576}, {1280, 720}, {1080, 1920}, {1920, 960}}) {
+    CAPTURE(size.width, size.height);
+    AVFrame frame{};
+    frame.width = size.width;
+    frame.height = size.height;
+    frame.format = AV_PIX_FMT_YUV420P;
+    frame.color_range = AVCOL_RANGE_MPEG;
+    cv::Mat y(size, CV_8U, cv::Scalar(63));
+    cv::Mat u(size / 2, CV_8U, cv::Scalar(102));
+    cv::Mat v(size / 2, CV_8U, cv::Scalar(240));
+    frame.data[0] = y.data;
+    frame.data[1] = u.data;
+    frame.data[2] = v.data;
+    frame.linesize[0] = size.width;
+    frame.linesize[1] = frame.linesize[2] = size.width / 2;
+    const auto red = [&](AVColorSpace matrix) {
+      frame.colorspace = matrix;
+      const auto pixels = fe::detail::convertToBgrOnce(frame, {160, 90}, SWS_AREA);
+      return pixels.at<cv::Vec3b>(45, 80)[2];
+    };
+    const auto sd = red(AVCOL_SPC_SMPTE170M);
+    const auto hd = red(AVCOL_SPC_BT709);
+    REQUIRE(hd > sd + 10);
+    CHECK(red(AVCOL_SPC_UNSPECIFIED) == (size.height == 576 ? sd : hd));
+  }
+}
+
 TEST_CASE("NV12 and planar YUV420 produce identical colour at export and preview sizes") {
   cv::RNG rng(456);
   cv::Mat y(51, 160, CV_8U), uv(26, 80, CV_8UC2), planes[2];

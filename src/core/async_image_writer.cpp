@@ -42,8 +42,10 @@ void AsyncImageWriter::enqueue(
       if (finishing_) {
         throw std::logic_error("cannot queue an image after output finalization");
       }
+      const auto ordinal = published_.size();
+      published_.push_back(0);
       pending_.push_back(PendingImage{
-          std::move(path), std::move(owned), memory_bytes, std::move(metadata)});
+          ordinal, std::move(path), std::move(owned), memory_bytes, std::move(metadata)});
     }
   } catch (...) {
     releaseCapacity(memory_bytes);
@@ -150,6 +152,7 @@ void AsyncImageWriter::run() {
       file_writer_.writeAtomically(image.path, image.still, image.metadata);
       {
         std::lock_guard lock{mutex_};
+        published_[image.ordinal] = 1;
         ++written_count_;
         releaseCapacityLocked(image.memory_bytes);
       }

@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/cpu_limits.hpp"
 #include "frame_extractor/decoder.hpp"
 
@@ -45,14 +46,6 @@ using Clock = std::chrono::steady_clock;
 
 double elapsedSeconds(Clock::time_point start) {
   return std::chrono::duration<double>(Clock::now() - start).count();
-}
-
-std::string utf8Path(const std::filesystem::path& path) {
-  const auto encoded = path.u8string();
-  if (encoded.empty()) {
-    return {};
-  }
-  return {reinterpret_cast<const char*>(encoded.data()), encoded.size()};
 }
 
 // _dupenv_s avoids MSVC's C4996 deprecation warning for std::getenv.
@@ -123,13 +116,30 @@ SourcePixelFormat sourcePixelFormat(const AVFrame& frame) {
   return source;
 }
 
+AssumedSdrMatrix assumedSdrMatrix(const AVFrame& frame) {
+  if (frame.colorspace != AVCOL_SPC_UNSPECIFIED ||
+      detail::hdrColor(frame.color_trc, frame.color_primaries)) return AssumedSdrMatrix::none;
+  auto format = static_cast<AVPixelFormat>(frame.format);
+  if (frame.hw_frames_ctx) {
+    format = reinterpret_cast<const AVHWFramesContext*>(frame.hw_frames_ctx->data)->sw_format;
+  }
+  const auto* desc = av_pix_fmt_desc_get(format);
+  if (!desc || desc->nb_components < 3 || (desc->flags & AV_PIX_FMT_FLAG_RGB)) {
+    return AssumedSdrMatrix::none;
+  }
+  // Use the original frame dimensions even for small previews and portrait clips.
+  const bool hd = std::max(frame.width, frame.height) >= 1280 ||
+                  std::min(frame.width, frame.height) >= 720;
+  return hd ? AssumedSdrMatrix::bt709 : AssumedSdrMatrix::bt601;
+}
+
 void configureColorspace(
     SwsContext& context,
     const AVFrame& frame,
     bool source_full_range) {
-  const int colorspace = frame.colorspace == AVCOL_SPC_UNSPECIFIED
-      ? SWS_CS_DEFAULT
-      : static_cast<int>(frame.colorspace);
+  const int colorspace = frame.colorspace != AVCOL_SPC_UNSPECIFIED
+      ? static_cast<int>(frame.colorspace)
+      : assumedSdrMatrix(frame) == AssumedSdrMatrix::bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601;
   const int* coefficients = sws_getCoefficients(colorspace);
   if (coefficients == nullptr) {
     return;
@@ -517,7 +527,7 @@ class VideoDecoder::Impl {
 
  private:
   void open() {
-    const auto encoded_path = utf8Path(path_);
+    const auto encoded_path = detail::pathToUtf8(path_);
     AVFormatContext* opened_format = nullptr;
     checkAv(
         avformat_open_input(&opened_format, encoded_path.c_str(), nullptr, nullptr),
@@ -764,6 +774,11 @@ class VideoDecoder::Impl {
             decoded_frame->color_trc, decoded_frame->color_primaries);
         if (info_.hdr_color && decoded_frame->colorspace == AVCOL_SPC_UNSPECIFIED) {
           decoded_frame->colorspace = AVCOL_SPC_BT2020_NCL;
+        }
+        if (const auto matrix = assumedSdrMatrix(*decoded_frame); matrix != AssumedSdrMatrix::none) {
+          info_.assumed_sdr_matrix = matrix;
+          decoded_frame->colorspace = matrix == AssumedSdrMatrix::bt709
+              ? AVCOL_SPC_BT709 : AVCOL_SPC_SMPTE170M;
         }
         double hardware_transfer_seconds = 0.0;
         if (hardware_frame) {

@@ -56,6 +56,17 @@ TEST_CASE("config accepts compatible aliases and rejects invalid values") {
   const auto config = fe::loadConfig(temporary);
   CHECK_FALSE(config.dis.use_spatial_propagation);
   CHECK(config.output.image_format == fe::ImageFormat::jpg);
+  {
+    std::ofstream output{temporary};
+    output << "dis: {use_spatial_propagation: 0}\n"
+              "output: {equirectangular: 1, six_views: 1, stabilize: 0, embed_metadata: 1}\n";
+  }
+  const auto numeric = fe::loadConfig(temporary);
+  CHECK_FALSE(numeric.dis.use_spatial_propagation);
+  CHECK(numeric.output.sphere == fe::SphericalConfig{true, true, false, 100});
+  CHECK(numeric.output.embed_metadata);
+  std::ofstream{temporary} << "output: {embed_metadata: 2}\n";
+  CHECK_THROWS_AS(fe::loadConfig(temporary), std::invalid_argument);
 
   {
     std::ofstream output{temporary};

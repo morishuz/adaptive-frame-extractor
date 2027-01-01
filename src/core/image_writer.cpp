@@ -1,3 +1,4 @@
+#include "frame_extractor/detail/path.hpp"
 #include "frame_extractor/detail/image_writer.hpp"
 
 #include "frame_extractor/detail/atomic_output_file.hpp"
@@ -93,7 +94,7 @@ void tagPanorama(std::vector<unsigned char>& data, ImageFormat format, cv::Size 
 bool extensionMatches(
     const std::filesystem::path& path,
     ImageFormat format) {
-  auto extension = path.extension().string();
+  auto extension = pathToUtf8(path.extension());
   std::ranges::transform(extension, extension.begin(), [](unsigned char character) {
     return static_cast<char>(std::tolower(character));
   });
@@ -127,7 +128,7 @@ void ImageFileWriter::writeAtomically(
   if (isVideoFormat(format_) || path.empty() || !extensionMatches(path, format_)) {
     throw std::invalid_argument(
         "image path extension does not match the selected format: "
-        + path.string());
+        + pathToUtf8(path));
   }
   if (frame_bgr.empty()) {
     throw std::invalid_argument("image must not be empty");
@@ -154,7 +155,7 @@ void ImageFileWriter::writeAtomically(
   }
   try {
     std::vector<unsigned char> encoded;
-    const auto extension = path.extension().string();
+    const auto extension = pathToUtf8(path.extension());
     const bool ok = metadata.empty()
         ? cv::imencode(extension, frame_bgr, encoded, encoding_parameters_)
         : cv::imencodeWithMetadata(extension, frame_bgr, {cv::IMAGE_METADATA_EXIF},
@@ -181,7 +182,7 @@ void ImageFileWriter::writeAtomically(
     }
   } catch (const std::exception& error) {
     throw std::runtime_error(
-        "Failed to write image " + path.string() + ": " + error.what());
+        "Failed to write image " + pathToUtf8(path) + ": " + error.what());
   }
   output_file.publish();
 }

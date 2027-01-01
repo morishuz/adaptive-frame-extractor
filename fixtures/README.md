@@ -8,6 +8,7 @@ The committed media fixtures are base64-wrapped so they remain portable through 
 | `cfr_hevc.mp4.b64` | HEVC/hvc1, 96x64, 12 fps, 12 frames, YUV 4:2:0 | iPhone-compatible HEVC decoding |
 | `rgb_ffv1.mkv.b64` | FFV1, 32x24, 4 fps, four frames, BGR0 | RGB analysis-conversion fallback |
 | `vfr_timing.mov.b64` | H.264, 64x48, five VFR frames | Exact source PTS and bounded VFR parity oracle |
+| `panorama.mov.b64` | H.264, 256x128, three untagged grey frames | Explicit 360 mode on MOV, six-view export and partial write failures |
 | `rotated_h264.mov.b64` | H.264, stored 96x64, 90-degree display matrix | Phone-style orientation metadata and displayed 64x96 output |
 | `odd_h264.mp4.b64` | H.264 High 4:4:4, 95x63, seven frames | Odd-width and odd-height color conversion |
 | `long_cfr_h264.mp4.b64` | H.264, 160x90, 30 fps, 300 frames | Cancellation against a nontrivial real decoder stream |

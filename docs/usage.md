@@ -24,6 +24,23 @@ include the first and last frame of each region.
 For a single still, click **Extract** at the playhead. The image goes into
 `manual_frames/`. If you selected MP4, the app saves this still as a PNG.
 
+### 360° panoramas
+
+Use a stitched, monoscopic, equirectangular video with a 2:1 aspect ratio
+and a width of 128 to 32766 pixels. The decoder must support the container
+and codec. MP4 and MOV are examples. A 2:1 shape alone cannot identify a
+panorama.
+
+Choose JPEG, PNG or TIFF. The desktop app recognizes tagged panoramas after
+inspecting the video. For an untagged panorama, check **360 panorama input**.
+MP4 output suspends these settings until you switch back to stills.
+Manual stills keep the source view even with six-view export enabled.
+
+Use **Six perspective views** for six overlapping square images per keyframe
+and a COLMAP `rig_config.json`. Each side is one quarter of the source width.
+**Stabilize 360 exports** aligns each region with its first frame. Visual
+stabilization can drift and does not level the horizon.
+
 ## Formats and colour
 
 | What you want | Desktop format | CLI `--format` | Bit depth |
@@ -45,6 +62,10 @@ finer colour steps while editing, but highlights are still mapped to SDR.
 To preserve HDR, use an HDR mode with an HLG or PQ source and an HDR-aware
 viewer. The export keeps the source colour primaries and transfer curve.
 Frame Extractor handles colour space automatically.
+
+When both frame and stream lack an SDR YUV matrix tag, the decoder assumes
+BT.709 for HD (long side at least 1280 pixels or short side at least 720)
+and BT.601 otherwise. The summary records this assumption.
 
 ## Camera metadata
 
@@ -69,6 +90,15 @@ Each extraction creates a timestamped folder under the output directory.
   timestamp in seconds (`pos_seconds_raw`) and reason for selection.
 - `summary.txt` shows the frame counts, decoder and processing times.
 - `config.yaml` stores the analysis and output settings for reuse.
+
+For flat video, CSV schema 5 uses `motion_score_px`. Panorama schema 6 uses
+`parallax_deg`. Six-view exports have one row per image, with the same
+`keyframe_index` for all views at a given timestamp.
+
+If saving an image fails, Frame Extractor attempts to write both reports.
+The CSV keeps the original indices of images saved successfully. Gaps are
+possible. The summary counts only complete keyframes and lists partial
+six-view sets separately. Check that all six views exist before using a rig.
 
 MP4 plays the selected frames at 30 fps. To find a frame in the exported
 video, divide its `keyframe_index` in the CSV by 30 to get seconds.
@@ -125,6 +155,12 @@ frame-extractor hdr.mov --output-dir frames --format tiff_hdr
 frame-extractor flight.mp4 --output-dir frames --embed-metadata
 ```
 
+**Export six perspective views** from a stitched panorama.
+
+```sh
+frame-extractor panorama.mov --360 --six-views --fov 100 --output-dir frames
+```
+
 ### Hardware decoding
 
 Both interfaces try hardware decoding for 1080p and larger videos and fall
@@ -169,6 +205,10 @@ preference separately for each run.
 | `--format FORMAT` | Choose a [format and dynamic range](#formats-and-colour). |
 | `--bit-depth DEPTH` | Set PNG or TIFF precision to `auto` (default), `8` or `16`. |
 | `--embed-metadata` | Include available GPS and camera metadata in stills. |
+| `--360` | Use spherical parallax for adaptive selection on stitched 2:1 panoramas. Requires still output. |
+| `--six-views` | With `--360`, export six square perspective images per keyframe. |
+| `--fov N` | Set the shared field of view for `--six-views`, 90° to 120° (default 100°). |
+| `--stabilize` | With `--360`, visually align exports to the first frame of each region. |
 | `--software-only` | Disable hardware video decoding for this run. |
 | `--frame-interval N` | Select every Nth frame starting with the first processed frame. |
 | `--start-frame N` | Start at source frame N. The first frame is `0`. |

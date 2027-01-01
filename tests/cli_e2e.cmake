@@ -129,5 +129,29 @@ file(READ "${software_run}/summary.txt" software_summary)
 if(NOT software_summary MATCHES "Video decoder: +Software")
   message(FATAL_ERROR "--software-only did not use the software decoder\n${software_summary}")
 endif()
+if(NOT software_summary MATCHES "Assumed BT.709")
+  message(FATAL_ERROR "Missing untagged HD colour assumption")
+endif()
+
+# Exercise native Windows arguments and UTF-8 reports using a real 2:1 MOV.
+execute_process(
+  COMMAND "${FIXTURE_TOOL}" "${SOURCE_DIR}/fixtures/panorama.mov.b64" "${TEST_ROOT}/wide.mov"
+  COMMAND_ERROR_IS_FATAL ANY)
+file(RENAME "${TEST_ROOT}/wide.mov" "${TEST_ROOT}/映像 360.mov")
+file(COPY_FILE "${CONFIG_FILE}" "${TEST_ROOT}/設定.yaml")
+execute_process(
+  COMMAND "${CLI}" "${TEST_ROOT}/映像 360.mov" --config "${TEST_ROOT}/設定.yaml"
+          --360 --six-views --fov 105 --frame-interval 1 --output-dir "${TEST_ROOT}/出力"
+  OUTPUT_VARIABLE rig_run OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_VARIABLE progress ENCODING UTF-8 COMMAND_ERROR_IS_FATAL ANY TIMEOUT 30)
+file(TO_CMAKE_PATH "${rig_run}" rig_run)
+file(READ "${rig_run}/summary.txt" rig_summary)
+file(READ "${rig_run}/keyframes.csv" rig_csv)
+if(NOT rig_summary MATCHES "映像 360.mov" OR NOT rig_summary MATCHES "schema 6"
+    OR NOT progress MATCHES "parallax_deg=" OR NOT rig_csv MATCHES "parallax_deg,"
+    OR NOT EXISTS "${rig_run}/rig_config.json"
+    OR NOT EXISTS "${rig_run}/keyframes/down/keyframe_0002_000002.jpg")
+  message(FATAL_ERROR "360 MOV extraction or Unicode paths failed: ${rig_summary}\n${progress}")
+endif()
 
 file(REMOVE_RECURSE "${TEST_ROOT}")
