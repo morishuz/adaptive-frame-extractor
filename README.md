@@ -11,15 +11,15 @@ All processing runs locally.
 
 ## Download the 360° preview
 
-[Frame Extractor v0.6.0-rc.1](https://github.com/morishuz/adaptive-frame-extractor/releases/tag/v0.6.0-rc.1)
+[Frame Extractor v0.6.0-rc.2](https://github.com/morishuz/adaptive-frame-extractor/releases/tag/v0.6.0-rc.2)
 is a prerelease for testing [360° panorama extraction](#360-batch-extraction).
 Download a prebuilt package for your platform.
 
 | Platform | Download |
 | --- | --- |
-| macOS 14+ · Apple Silicon | [Signed and notarized DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/Frame-Extractor-0.6.0-macOS-arm64.dmg) |
-| Windows x64 | [ZIP](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor-0.6.0-win64.zip) |
-| Ubuntu 24.04 x64 | [DEB installer](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor_0.6.0_amd64.deb) · [Portable tar.gz](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.1/frame-extractor-0.6.0-Linux-x86_64.tar.gz) |
+| macOS 14+ · Apple Silicon | [Signed and notarized DMG](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.2/Frame-Extractor-0.6.0-macOS-arm64.dmg) |
+| Windows x64 | [ZIP](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.2/frame-extractor-0.6.0-win64.zip) |
+| Ubuntu 24.04 x64 | [DEB installer](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.2/frame-extractor_0.6.0_amd64.deb) · [Portable tar.gz](https://github.com/morishuz/adaptive-frame-extractor/releases/download/v0.6.0-rc.2/frame-extractor-0.6.0-Linux-x86_64.tar.gz) |
 
 [Latest stable release](https://github.com/morishuz/adaptive-frame-extractor/releases/latest) · [Installation](docs/installation.md) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md)
 
@@ -60,8 +60,8 @@ or a matching DJI `.SRT` file. This is off by default to keep locations private.
 ## 360° batch extraction
 
 Export a **stitched, monoscopic 2:1 equirectangular video** from the camera app.
-The RC1 download requires MP4. The current source also accepts MOV and other
-containers when the bundled decoder supports the video codec.
+RC2 accepts MP4, MOV and other containers when the bundled decoder supports
+the video codec.
 Keep the full sphere. A reframed flat video, stereo pair or unstitched lens
 recording won't work. The aspect ratio alone can't verify the projection.
 
